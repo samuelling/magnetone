@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TAPE ∞</title>
+<meta name="description" content="Magnetic audio tape simulated particle by particle: the record field, the bias, the oxide, the playback head.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="icon.svg" alt="" class="logo">
+    <div><div class="mark">TAPE <span>∞</span></div><div class="sub">Magnetic tape, recorded particle by particle</div></div>
+  </div>
+  <nav class="modes" role="tablist">
+    <button data-mode="guided" class="on" role="tab">Guided</button>
+    <button data-mode="workshop" role="tab">Advanced workshop</button>
+  </nav>
+</header>
+
+<main id="guided">
+  <section class="step open" id="s1">
+    <h2><span class="n">1</span>Sound in</h2>
+    <div class="body">
+      <div class="row wrap">
+        <label class="btn primary">Choose a sound file<input type="file" id="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac,.ogg" hidden></label>
+        <button class="btn" id="mic">● Record with the microphone</button>
+        <span class="or">or a demo:</span>
+        <div class="chips" id="demos">
+          <button data-demo="band">Band</button><button data-demo="keys">Keys</button><button data-demo="tone">1 kHz tone</button>
+          <button data-demo="sweep">Sweep</button><button data-demo="silence" title="Record nothing and listen to the tape itself">Silence</button>
+        </div>
+      </div>
+      <p class="hint" id="micnote" hidden>The microphone is on while this button is red, and off the moment you stop.</p>
+      <div id="srcbox" hidden>
+        <div class="srcinfo" id="srcinfo"></div>
+        <canvas id="srcwave" class="wave"></canvas>
+        <div class="row wrap sliders">
+          <label>Start <input type="range" id="selStart" min="0" max="1" step="0.01" value="0"> <output id="selStartV"></output></label>
+          <label>Length <input type="range" id="selLen" min="1" max="60" step="0.5" value="20"> <output id="selLenV"></output></label>
+          <button class="btn small" id="playSrc">▶ Play this</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" id="s2">
+    <h2><span class="n">2</span>Tape format</h2>
+    <div class="body">
+      <div id="formats" class="formats"></div>
+      <div class="row wrap" id="emphRow" hidden><span class="lbl">Playback EQ</span><div class="chips" id="emphChips"></div></div>
+      <p class="spec" id="fmtSpec"></p>
+    </div>
+  </section>
+
+  <section class="step" id="s3">
+    <h2><span class="n">3</span>Level &amp; bias</h2>
+    <div class="body two">
+      <div>
+        <h3>Recording level</h3>
+        <div class="chips" id="levelChips">
+          <button data-lv="clean" title="Loudest peaks 6 dB under the tape's maximum output level">Clean</button>
+          <button data-lv="warm" title="Loudest peaks at the maximum output level (3 % distortion)">Warm</button>
+          <button data-lv="hot" title="Loudest peaks 6 dB over it: the oxide saturates">Hot</button>
+        </div>
+        <input type="range" id="level" min="-30" max="18" step="0.5" value="0" class="wide">
+        <div class="meter"><div class="scale"><span style="left:0">−24</span><span style="left:33.3%">−12</span><span style="left:50%">−6</span><span style="left:66.7%">MOL</span><span style="left:83.3%">+6</span><span style="left:100%">+12 dB</span></div><div class="bar"><div id="meterFill"></div></div></div>
+        <p class="hint" id="levelNote"></p>
+        <h3>Bias</h3>
+        <div class="chips" id="biasChips">
+          <button data-b="-4">Under-biased</button><button data-b="0">Aligned</button><button data-b="4">Over-biased</button>
+        </div>
+        <input type="range" id="bias" min="-9" max="9" step="0.25" value="0" class="wide">
+        <p class="hint" id="biasNote"></p>
+        <h3>Detail</h3>
+        <div class="chips" id="quality"><button data-q="draft">Draft · 4 layers</button><button data-q="fine">Fine · 8 layers</button></div>
+      </div>
+      <div>
+        <canvas id="biasPlot" class="plot"></canvas>
+        <p class="caption">What bias does: output at 1 kHz and 10 kHz as the bias current is raised. Too little and quiet sounds barely record; past the peak the high frequencies are erased as they leave the gap.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" id="s4">
+    <h2><span class="n">4</span>Record</h2>
+    <div class="body">
+      <div class="row wrap"><button class="btn primary big" id="go">Record to tape</button><button class="btn" id="cancel" hidden>Cancel</button><span id="eta" class="hint"></span></div>
+      <div class="progress"><div id="prog"></div></div>
+      <canvas id="stripe" class="stripe"></canvas>
+      <p class="caption">The recorded magnetisation along the tape (left to right) and through the coating (surface at the top): <span class="red">one way</span>, <span class="blue">the other</span>.</p>
+    </div>
+  </section>
+
+  <section class="step" id="s5">
+    <h2><span class="n">5</span>Listen</h2>
+    <div class="body">
+      <div class="row wrap">
+        <button class="btn primary" id="play">▶ Play</button>
+        <div class="seg" id="ab"><button data-ab="tape" class="on">Tape</button><button data-ab="original">Original</button></div>
+        <span class="hint">A/B switches instantly while playing (or press A/B keys). Levels are matched.</span>
+      </div>
+      <canvas id="outwave" class="wave"></canvas>
+      <canvas id="specPlot" class="plot"></canvas>
+      <div class="row wrap"><button class="btn" id="dl">Download the tape (WAV)</button><span id="dlnote" class="hint"></span></div>
+    </div>
+  </section>
+</main>
+
+<main id="workshop" hidden>
+  <div class="ws">
+    <aside class="params" id="params"></aside>
+    <div class="panels">
+      <div class="row wrap tools">
+        <button class="btn" id="realign">Re-align for these settings</button>
+        <button class="btn" id="reset">Reset to the format</button>
+        <button class="btn primary" id="measureAll">Measure everything</button>
+        <span id="wsNote" class="hint"></span>
+      </div>
+      <div class="panel"><div class="ph"><h3>Bias curve</h3><button class="btn small" data-m="biasCurve">Measure</button></div><canvas class="plot" id="p_biasCurve"></canvas></div>
+      <div class="panel"><div class="ph"><h3>Frequency response</h3><button class="btn small" data-m="response">Measure</button></div><canvas class="plot" id="p_response"></canvas></div>
+      <div class="panel"><div class="ph"><h3>Level: output and distortion (1 kHz)</h3><button class="btn small" data-m="levels">Measure</button></div><canvas class="plot" id="p_levels"></canvas></div>
+      <div class="panel"><div class="ph"><h3>Noise (recording silence)</h3><button class="btn small" data-m="noise">Measure</button></div><canvas class="plot" id="p_noise"></canvas></div>
+      <div class="panel"><div class="ph"><h3>Depth: magnetisation through the coating</h3><button class="btn small" data-m="depth">Measure</button></div><canvas class="plot" id="p_depth"></canvas></div>
+    </div>
+  </div>
+</main>
+
+<section class="how">
+  <details>
+    <summary>How it’s done</summary>
+    <p class="lead">Most tape plug-ins copy what a tape machine does to a signal: a saturation curve, a few filters. TAPE ∞ simulates the tape itself instead.
+      The oxide is modelled as millions of tiny magnetic needles, each flipping one way or the other when the head’s field is strong enough, so compression,
+      hiss, treble loss and what bias does all come out of the physics rather than being dialled in.</p>
+    <h4>The tape</h4>
+    <p>The tape is cut into cells along its length, one per audio sample (at 15 ips that is 7.9 µm of tape; on a cassette, 1 µm), and into layers through
+      the coating. Each cell and layer holds single-domain particles that follow the Stoner–Wohlfarth model: each has an easy axis, tilted a little from the tape’s
+      length, and a switching field drawn from a log-normal spread. A particle flips when the head field reaches its astroid, and ends up pointing along its axis in
+      the direction of that field.</p>
+    <h4>Recording</h4>
+    <p>The record head’s field is Karlqvist’s: strongest in the gap, falling off with distance and depth. It is driven by the audio plus an ultrasonic bias.
+      As each cell passes the gap it is swept back and forth by the bias, with swings that grow and then die away, and it keeps whatever state the last strong swing left it in.
+      Because these particles don’t care how fast the field changes, only the bias peaks and troughs matter.</p>
+    <p>All the particles in one cell, layer and angle see the same field, so their state is a staircase in switching field (as in Preisach’s model). Reading the
+      passage backwards, the last swing to reach each particle sets it, so the exact magnetisation of an infinite population takes a running maximum and the
+      particles’ switching-field distribution. Each cell is recorded as a pair, half a bias wavelength apart, so the bias left on the tape (far too short for any
+      playback head) cancels instead of aliasing into the audio.</p>
+    <h4>Noise</h4>
+    <p>Real tape has a finite number of particles, so the engine adds the exact sampling noise of that many particles: it is set by the particle size, how densely they
+      are packed, the coating thickness and the track width. Wide studio tracks at 15 ips come out quiet and cassettes hiss, without a noise knob. Noise grows a
+      little with magnetisation (modulation noise).</p>
+    <h4>Playback</h4>
+    <p>By reciprocity the playback head reads each layer through its own sensitivity: gap loss, spacing loss, and deeper layers further away. The head’s finite
+      length gives the low-frequency head bump; azimuth error loses treble. Then the standard playback equaliser (IEC/NAB time constants) and the transport’s wow and flutter.</p>
+    <h4>Alignment</h4>
+    <p>Each format is aligned as a technician would: bias set by the overbias method, then the record EQ’s treble boost set for flat response, and the level set so a
+      −6 dBFS sine reaches the tape’s maximum output level (3 % distortion).</p>
+    <p class="small">The engine was checked against the Python particle prototype on 1 kHz tones (level, frequency response, bias curves and distortion agree within a
+      few tenths of a dB). Particle sizes, head gaps and spacings are typical values, not measurements of any particular machine or tape.</p>
+  </details>
+</section>
+
+<footer>
+  <p>Your sound stays in this browser: nothing is uploaded. The microphone is on only while you record.</p>
+  <p>A sibling of <a href="../goldinfinity/">GOLD ∞</a>, which develops film grain by grain.</p>
+</footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

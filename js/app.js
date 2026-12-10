@@ -1,0 +1,409 @@
+// TAPE ∞ app: the guided steps and the advanced workshop share one set of parameters.
+import * as T from './tape-core.js';
+import { Pool, recordToTape } from './render.js';
+import { decodeFile, MicRecorder, demoSound, wavBlob, ABPlayer, audioCtx } from './audio.js';
+import { plot, stripe } from './plots.js';
+
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const pool = new Pool();
+const player = new ABPlayer();
+const mic = new MicRecorder();
+const col = { a: '#e08a52', b: '#5aaae6', c: '#efe6d6', d: '#e8a33d', e: '#7fbf6a' };
+
+const state = {
+  src: null, srcName: '', start: 0, len: 20,
+  fmt: T.formatById('cass1'), p: null, aligned: null,   // aligned: the format's bias/trim/drive/outGain
+  biasDb: 0, quality: 'fine', clipPeak: 0,
+  out: null, orig: null, recording: false, store: [],
+};
+
+// ---------------------------------------------------------------- params
+function loadFormat(fmt, keepUser = false) {
+  state.fmt = fmt;
+  const prevLevel = state.p ? state.p.levelDb : 0;
+  state.p = T.defaultParams(fmt);
+  state.p.levelDb = keepUser ? prevLevel : prevLevel;
+  state.aligned = { bias: state.p.bias, trimDb: state.p.trimDb, trimF: state.p.trimF, drive: state.p.drive, outGain: state.p.outGain };
+  state.biasDb = 0;
+  state.biasCurve = null;
+}
+function effParams() {
+  const p = { ...state.p, emph: { ...state.p.emph } };
+  p.bias = state.aligned.bias * 10 ** (state.biasDb / 20);
+  if (state.quality === 'draft') { p.layers = Math.min(p.layers, 4); p.bins = Math.min(p.bins, 4); }
+  return p;
+}
+
+// ---------------------------------------------------------------- modes
+$$('.modes button').forEach(b => b.onclick = () => {
+  $$('.modes button').forEach(x => x.classList.toggle('on', x === b));
+  $('#guided').hidden = b.dataset.mode !== 'guided';
+  $('#workshop').hidden = b.dataset.mode !== 'workshop';
+  if (b.dataset.mode === 'workshop') buildParams(); else syncGuided();
+});
+
+// ---------------------------------------------------------------- step flow
+function unlock() {
+  const has = !!state.src;
+  $('#s1').classList.toggle('done', has);
+  for (const id of ['#s2', '#s3', '#s4']) $(id).classList.toggle('locked', !has);
+  $('#s2').classList.toggle('done', has);
+  $('#s5').classList.toggle('locked', !state.out);
+  $('#s4').classList.toggle('done', !!state.out);
+}
+
+// ---------------------------------------------------------------- step 1: sound in
+function setSource(chs, name) {
+  player.stop();
+  state.src = chs; state.srcName = name; state.out = null; state.store = [];
+  const dur = chs[0].length / T.FS;
+  state.start = 0; state.len = Math.min(dur, 20);
+  $('#selStart').max = Math.max(0, dur - 0.5); $('#selStart').value = 0;
+  $('#selLen').max = Math.min(60, dur).toFixed(1); $('#selLen').value = state.len;
+  $('#selLen').min = Math.min(1, dur);
+  $('#srcbox').hidden = false;
+  $('#srcinfo').textContent = `${name} · ${dur.toFixed(1)} s · ${chs.length === 1 ? 'mono' : 'stereo'}`;
+  selChanged(); unlock();
+}
+function selection() {
+  const s = Math.round(state.start * T.FS), e = Math.min(state.src[0].length, s + Math.round(state.len * T.FS));
+  return state.src.map(c => c.slice(s, e));
+}
+function selChanged() {
+  state.start = +$('#selStart').value; state.len = +$('#selLen').value;
+  $('#selStartV').textContent = state.start.toFixed(1) + ' s'; $('#selLenV').textContent = state.len.toFixed(1) + ' s';
+  const sel = selection(); let pk = 0; for (const c of sel) for (const v of c) pk = Math.max(pk, Math.abs(v));
+  state.clipPeak = pk;
+  drawWave($('#srcwave'), state.src, state.start, state.len);
+  updateMeter();
+}
+$('#selStart').oninput = selChanged; $('#selLen').oninput = selChanged;
+$('#file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('#srcinfo').textContent = 'Decoding…'; $('#srcbox').hidden = false;
+  try { setSource(await decodeFile(f), f.name); } catch (err) { $('#srcinfo').textContent = 'This browser could not decode that file.'; }
+};
+$$('#demos button').forEach(b => b.onclick = () => {
+  $$('#demos button').forEach(x => x.classList.toggle('on', x === b));
+  const names = { band: 'Demo: band', keys: 'Demo: keys', tone: 'Demo: 1 kHz tone, 20 dB under the tape’s maximum', sweep: 'Demo: sweep 20 Hz–20 kHz', silence: 'Demo: silence (listen to the tape)' };
+  setSource(demoSound(b.dataset.demo), names[b.dataset.demo]);
+});
+$('#mic').onclick = async () => {
+  if (mic.active) {
+    const chs = mic.stop();
+    $('#mic').classList.remove('rec'); $('#mic').textContent = '● Record with the microphone'; $('#micnote').hidden = true;
+    if (chs && chs[0].length > T.FS / 4) setSource(chs, 'Microphone recording');
+    return;
+  }
+  try {
+    await mic.start((pk, t) => { $('#mic').textContent = `■ Stop (${t.toFixed(1)} s)`; });
+    $('#mic').classList.add('rec'); $('#micnote').hidden = false;
+  } catch (err) { $('#micnote').hidden = false; $('#micnote').textContent = 'The microphone is not available (permission was not given, or there is none).'; }
+};
+$('#playSrc').onclick = () => {
+  const c = audioCtx(), sel = selection(), b = c.createBuffer(sel.length, sel[0].length, T.FS);
+  sel.forEach((d, i) => b.copyToChannel(d, i));
+  if (state.srcPlayer) { try { state.srcPlayer.stop(); } catch (e) { } state.srcPlayer = null; $('#playSrc').textContent = '▶ Play this'; return; }
+  const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start();
+  state.srcPlayer = s; $('#playSrc').textContent = '■ Stop';
+  s.onended = () => { state.srcPlayer = null; $('#playSrc').textContent = '▶ Play this'; };
+};
+
+function drawWave(cv, chs, start = 0, len = null, color = '#c8703f') {
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const x = chs[0], n = x.length, step = Math.max(1, Math.floor(n / W));
+  g.fillStyle = color;
+  for (let i = 0; i < W; i++) {
+    let lo = 0, hi = 0; const s = Math.floor(i * n / W);
+    for (let k = s; k < Math.min(n, s + step); k++) { for (const c of chs) { const v = c[k]; if (v < lo) lo = v; if (v > hi) hi = v; } }
+    g.fillRect(i, H / 2 - hi * H / 2, 1, Math.max(1, (hi - lo) * H / 2));
+  }
+  if (len !== null) {
+    const dur = n / T.FS, a = start / dur * W, b = Math.min(1, (start + len) / dur) * W;
+    g.fillStyle = 'rgba(21,17,14,.65)'; g.fillRect(0, 0, a, H); g.fillRect(b, 0, W - b, H);
+    g.strokeStyle = '#efe6d6'; g.strokeRect(a + .5, .5, b - a - 1, H - 1);
+  }
+}
+
+// ---------------------------------------------------------------- step 2: format
+function buildFormats() {
+  const box = $('#formats'); box.innerHTML = '';
+  for (const f of T.FORMATS) {
+    const P = T.PARTICLES[f.particle];
+    const b = document.createElement('button'); b.className = 'fmt'; b.dataset.id = f.id;
+    const speed = f.V >= 0.09 ? `${(f.V / 0.0254).toFixed(f.V / 0.0254 % 1 ? 2 : 0).replace('.50', '½').replace('.75', '¾')} ips` : `${(f.V * 100).toFixed(2)} cm/s`;
+    b.innerHTML = `<span class="g">${f.group}</span><span class="t">${f.name}</span><span class="d">${f.blurb}</span>
+      <span class="k">${speed} · ${(f.track * 1000).toFixed(1)} mm track · ${P.short}</span>`;
+    b.onclick = () => { loadFormat(f); syncGuided(); measureBiasCurve(); };
+    box.appendChild(b);
+  }
+}
+function syncGuided() {
+  $$('.fmt').forEach(b => b.classList.toggle('on', b.dataset.id === state.fmt.id));
+  const f = state.fmt, p = state.p, P = T.PARTICLES[p.particle];
+  const e = p.emph, eq = e.type === 'shelf' ? `${(e.tau * 1e6).toFixed(0)} µs pre-emphasis` : `${(e.t1 * 1e6).toFixed(0)} µs${e.t2 ? ' + ' + (e.t2 * 1e6).toFixed(0) + ' µs' : ''} EQ`;
+  $('#fmtSpec').textContent = `${(p.V * 100).toFixed(2)} cm/s · track ${(p.track * 1e3).toFixed(1)} mm · coating ${(p.thick * 1e6).toFixed(1)} µm · ${P.name} · ` +
+    `record gap ${(p.gRec * 1e6).toFixed(1)} µm, playback gap ${(p.gPb * 1e6).toFixed(1)} µm · bias ${(p.fBias / 1e3).toFixed(0)} kHz · ${eq} · ` +
+    `≈${(T.buildModel({ ...p, layers: 1, bins: 1 }).perCell * T.FS / (p.V * 100)).toExponential(1).replace('e+', '×10^')} particles per cm of track`;
+  $('#emphRow').hidden = !f.emphAlt;
+  if (f.emphAlt) {
+    const ch = $('#emphChips'); ch.innerHTML = '';
+    [f.emph, f.emphAlt].forEach((em, i) => {
+      const b = document.createElement('button'); b.textContent = f.emphNames[i];
+      b.classList.toggle('on', JSON.stringify(em) === JSON.stringify(p.emph));
+      b.onclick = () => { state.p.emph = { ...em }; syncGuided(); recalibrate(); };
+      ch.appendChild(b);
+    });
+  }
+  $('#level').value = p.levelDb; $('#bias').value = state.biasDb;
+  $$('#quality button').forEach(b => b.classList.toggle('on', b.dataset.q === state.quality));
+  updateMeter(); updateBiasNote(); drawBiasCurve();
+}
+
+// ---------------------------------------------------------------- step 3: level & bias
+function peakReMOL() { return 20 * Math.log10(Math.max(1e-6, state.clipPeak) * 10 ** (state.p.levelDb / 20) / 0.5); }
+function updateMeter() {
+  if (!state.p) return;
+  const db = peakReMOL(), x = Math.max(0, Math.min(1, (db + 24) / 36));
+  $('#meterFill').style.width = (100 - x * 100) + '%';
+  const lvl = state.p.levelDb;
+  $('#levelNote').textContent = state.clipPeak < 1e-5 ? 'Silence: the tape will play back its own noise.' :
+    `Level ${lvl >= 0 ? '+' : ''}${lvl.toFixed(1)} dB: the loudest peak reaches the tape at ${db >= 0 ? '+' : ''}${db.toFixed(1)} dB re its maximum output level. ` +
+    (db < -6 ? 'Clean: well under saturation, a little more hiss.' : db < 1 ? 'Warm: peaks start to round off.' : 'Hot: the oxide saturates and the peaks compress.');
+  $$('#levelChips button').forEach(b => b.classList.remove('on'));
+}
+$('#level').oninput = e => { state.p.levelDb = +e.target.value; updateMeter(); };
+$$('#levelChips button').forEach(b => b.onclick = () => {
+  const target = { clean: -6, warm: 0, hot: 6 }[b.dataset.lv];
+  const pk = Math.max(1e-6, state.clipPeak);
+  state.p.levelDb = Math.max(-30, Math.min(18, Math.round(2 * (target - 20 * Math.log10(pk / 0.5))) / 2));
+  $('#level').value = state.p.levelDb; updateMeter(); b.classList.add('on');
+});
+function updateBiasNote() {
+  const d = state.biasDb;
+  $('#biasNote').textContent = `${d >= 0 ? '+' : ''}${d.toFixed(2)} dB re aligned (bias field ${(state.aligned.bias * 10 ** (d / 20)).toFixed(2)}× the oxide’s median switching field at the gap). ` +
+    (d < -2.5 ? 'Under-biased: bright but gritty; quiet sounds record poorly and distortion rises.' : d > 2.5 ? 'Over-biased: clean and full but dull; the bias erases the shortest wavelengths as the tape leaves the gap.' : 'Aligned by the overbias method, as a technician would.');
+  $$('#biasChips button').forEach(b => b.classList.toggle('on', +b.dataset.b === d));
+}
+$('#bias').oninput = e => { state.biasDb = +e.target.value; updateBiasNote(); drawBiasCurve(); };
+$$('#biasChips button').forEach(b => b.onclick = () => { state.biasDb = +b.dataset.b; $('#bias').value = state.biasDb; updateBiasNote(); drawBiasCurve(); });
+$$('#quality button').forEach(b => b.onclick = () => { state.quality = b.dataset.q; syncGuided(); });
+let biasJob = 0;
+async function measureBiasCurve() {
+  const my = ++biasJob, p = { ...state.p, bias: state.aligned.bias, layers: 6, bins: 6 };
+  state.biasCurve = null; drawBiasCurve();
+  const r = await pool.measure('biasCurve', p);
+  if (my === biasJob) { state.biasCurve = r; drawBiasCurve(); }
+}
+function drawBiasCurve() {
+  const cv = $('#biasPlot');
+  if (!state.biasCurve) { plot(cv, { series: [{ data: [[1, 0], [2, 0]], color: 'transparent' }], ylabel: 'dB', note: 'measuring…' }); return; }
+  const r = state.biasCurve, cur = state.aligned.bias * 10 ** (state.biasDb / 20);
+  plot(cv, {
+    series: [{ name: '1 kHz', data: r.r1, color: col.a }, { name: '10 kHz', data: r.r10, color: col.b }],
+    xlog: true, xlabel: 'bias field (× median switching field)', ylabel: 'output, dB', ymin: -40, ymax: 6,
+    marks: [{ x: state.aligned.bias, label: 'aligned', color: '#a89a86' }, { x: cur, label: 'now', color: '#efe6d6' }],
+    xticks: [0.5, 1, 2, 5, 10],
+  });
+}
+
+// ---------------------------------------------------------------- step 4: record
+$('#go').onclick = async () => {
+  if (state.recording) return;
+  player.stop();
+  const p = effParams();
+  let sel = selection();
+  if (p.channels === 1 && sel.length > 1) { const m = new Float32Array(sel[0].length); for (let i = 0; i < m.length; i++) m[i] = 0.5 * (sel[0][i] + sel[1][i]); sel = [m]; }
+  state.recording = true; state.store = []; $('#go').disabled = true; $('#cancel').hidden = false; $('#prog').style.width = '0';
+  const L = p.layers, total = sel[0].length / T.FS;
+  $('#eta').textContent = `Recording ${total.toFixed(1)} s of ${sel.length === 1 ? 'mono' : 'stereo'} sound onto ${state.fmt.name} on ${pool.n} threads…`;
+  try {
+    const out = await recordToTape(pool, sel, p, {
+      onProgress: (f, t) => { $('#prog').style.width = (f * 100) + '%'; if (f > 0.04) $('#eta').textContent = `${Math.round(f * 100)} % · about ${Math.max(1, Math.round(t / f - t))} s left`; },
+      onVis: (ch, pos, len, vis, L2) => { if (ch === 0) { state.store.push({ pos, len, vis }); stripe($('#stripe'), state.store, L2); } },
+    });
+    const orig = selection();
+    const tape = out.length === 1 ? [out[0], out[0]] : out;
+    state.out = tape; state.orig = orig.length === 1 ? [orig[0], orig[0]] : orig;
+    player.set(state.orig, state.out);
+    let pk = 0; for (const c of tape) for (const v of c) pk = Math.max(pk, Math.abs(v));
+    state.outPeak = pk;
+    $('#eta').textContent = `Done: ${total.toFixed(1)} s on ${state.fmt.name}.`;
+    drawWave($('#outwave'), state.out, 0, null, '#e08a52');
+    drawSpectra();
+    $('#dlnote').textContent = pk > 1 ? `The tape's output peaks at ${(20 * Math.log10(pk)).toFixed(1)} dBFS; the WAV is scaled down to fit.` : '';
+    unlock();
+    $('#s5').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) {
+    $('#eta').textContent = err.message === 'cancelled' ? 'Cancelled.' : 'Something went wrong: ' + err.message;
+  } finally {
+    state.recording = false; $('#go').disabled = false; $('#cancel').hidden = true;
+  }
+};
+$('#cancel').onclick = () => pool.cancel();
+
+// ---------------------------------------------------------------- step 5: listen
+$('#play').onclick = () => {
+  if (player.playing) { player.stop(); $('#play').textContent = '▶ Play'; return; }
+  player.play(0); $('#play').textContent = '■ Stop';
+  player.onend = () => { $('#play').textContent = '▶ Play'; };
+  tick();
+};
+function tick() {
+  if (!player.playing) return;
+  drawWave($('#outwave'), state.out, 0, null, player.which === 'tape' ? '#e08a52' : '#a89a86');
+  const cv = $('#outwave'), g = cv.getContext('2d'), x = player.position / player.duration * cv.clientWidth;
+  g.fillStyle = '#efe6d6'; g.fillRect(x, 0, 1.5, cv.clientHeight);
+  requestAnimationFrame(tick);
+}
+function setAB(which) { player.toggle(which); $$('#ab button').forEach(b => b.classList.toggle('on', b.dataset.ab === which)); }
+$$('#ab button').forEach(b => b.onclick = () => setAB(b.dataset.ab));
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || !state.out) return;
+  if (e.key === 'a' || e.key === 'A') setAB('original');
+  if (e.key === 'b' || e.key === 'B') setAB('tape');
+  if (e.key === ' ' && !$('#guided').hidden) { e.preventDefault(); $('#play').click(); }
+});
+$('#dl').onclick = () => {
+  const pk = state.outPeak || 1, g = pk > 0.999 ? 0.999 / pk : 1;
+  const chs = state.out.map(c => Float32Array.from(c, v => v * g));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(wavBlob(chs));
+  const base = (state.srcName || 'sound').replace(/\.[^.]+$/, '').replace(/[^\w\- ]+/g, '').trim() || 'sound';
+  a.download = `${base} - ${state.fmt.name.replace(/[^\w ]+/g, '').trim()}.wav`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+function ltas(chs) {   // long-term average spectrum, dB
+  const N = 4096, re = new Float64Array(N), im = new Float64Array(N), acc = new Float64Array(N / 2);
+  const x = chs[0]; let frames = 0;
+  for (let s = 0; s + N <= x.length && frames < 400; s += N / 2, frames++) {
+    for (let i = 0; i < N; i++) { re[i] = 0.5 * (chs[0][s + i] + chs[chs.length - 1][s + i]) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)); im[i] = 0; }
+    T.fft(re, im); for (let i = 0; i < N / 2; i++) acc[i] += re[i] * re[i] + im[i] * im[i];
+  }
+  const out = []; for (let f = 25; f < 22000; f *= 2 ** (1 / 12)) { const i = Math.round(f * N / T.FS), w = Math.max(1, Math.round(i * 0.03)); let s = 0; for (let k = i - w; k <= i + w; k++) s += acc[k] || 0; out.push([f, 10 * Math.log10(s / (2 * w + 1) / Math.max(1, frames) + 1e-20)]); }
+  return out;
+}
+function drawSpectra() {
+  const a = ltas(state.orig), b = ltas(state.out), top = Math.max(...a.map(v => v[1]), ...b.map(v => v[1]));
+  plot($('#specPlot'), { series: [{ name: 'original', data: a.map(([f, v]) => [f, v - top]), color: '#a89a86', width: 1.5 }, { name: 'tape', data: b.map(([f, v]) => [f, v - top]), color: col.a }],
+    xlog: true, xlabel: 'Hz', ylabel: 'average level, dB', ymin: -100, ymax: 3, xticks: [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000] });
+}
+
+// ---------------------------------------------------------------- workshop
+const SCHEMA = [
+  ['Tape', [
+    ['V', 'Tape speed', 'cm/s', 100, 1, 80, 0.01], ['track', 'Track width', 'mm', 1000, 0.1, 6.5, 0.05], ['thick', 'Coating thickness', 'µm', 1e6, 1, 20, 0.1],
+    ['particle', 'Particle type', 'select'], ['hkMed', 'Median switching field (× ferric)', '', 1, 0.3, 5, 0.01],
+    ['sigHk', 'Switching-field spread σ (log)', '', 1, 0.05, 0.8, 0.01], ['sigTh', 'Easy-axis tilt spread σ', '°', 1, 0, 45, 0.5],
+    ['mr', 'Remanence (× ferric)', '', 1, 0.2, 4, 0.01], ['pLen', 'Particle length', 'µm', 1, 0.05, 1, 0.01], ['pDiam', 'Particle diameter', 'µm', 1, 0.005, 0.2, 0.001],
+    ['packing', 'Packing fraction', '', 1, 0.05, 0.6, 0.01], ['clump', 'Clump size (particles that act as one)', '', 1, 1, 200, 0.5], ['modNoise', 'Modulation-noise factor', '', 1, 0, 20, 0.1],
+  ]],
+  ['Heads', [
+    ['gRec', 'Record gap', 'µm', 1e6, 0.3, 20, 0.1], ['dRec', 'Record head spacing', 'µm', 1e6, 0, 3, 0.01],
+    ['gPb', 'Playback gap', 'µm', 1e6, 0.2, 10, 0.05], ['dPb', 'Playback head spacing', 'µm', 1e6, 0, 3, 0.01],
+    ['headLen', 'Playback head length (0 = plain roll-off)', 'mm', 1000, 0, 20, 0.1], ['lowCut', 'Low roll-off (if no head length)', 'Hz', 1, 5, 200, 1],
+    ['azimuthMin', 'Azimuth error', 'arcmin', 1, -30, 30, 0.5],
+  ]],
+  ['Electronics', [
+    ['fBias', 'Bias frequency', 'kHz', 1e-3, 30, 400, 1], ['bias', 'Bias field (× median switching field)', '', 1, 0, 16, 0.01],
+    ['drive', 'Record drive', '', 1, 0.01, 4, 0.001], ['levelDb', 'Recording level', 'dB', 1, -30, 18, 0.5],
+    ['trimDb', 'Record EQ treble boost', 'dB', 1, -6, 40, 0.1], ['trimF', 'Record EQ boost frequency', 'kHz', 1e-3, 2, 24, 0.1],
+    ['emph.t1', 'EQ time constant (treble)', 'µs', 1e6, 0, 200, 1, p => p.emph.type === 'std'], ['emph.t2', 'EQ time constant (bass, 0 = none)', 'µs', 1e6, 0, 5000, 10, p => p.emph.type === 'std'],
+    ['emph.tau', 'Pre-emphasis time constant', 'µs', 1e6, 10, 500, 1, p => p.emph.type === 'shelf'], ['emph.ratio', 'Pre-emphasis ratio', '', 1, 1, 30, 0.5, p => p.emph.type === 'shelf'],
+    ['eqMode', 'Loss make-up', 'select'], ['maxEqDb', 'Playback EQ limit', 'dB', 1, 0, 30, 0.5], ['outGain', 'Playback gain', '', 1, 0.001, 50, 0.001], ['agc', 'Automatic level (camera)', 'check'],
+  ]],
+  ['Transport', [['wrms', 'Wow & flutter (weighted rms)', '%', 1, 0, 2, 0.01], ['transport', 'Transport on', 'check']]],
+  ['Simulation', [
+    ['layers', 'Layers through the coating', '', 1, 1, 24, 1], ['bins', 'Easy-axis angle bins', '', 1, 1, 24, 1],
+    ['biasPair', 'Bias-phase pair (cancel residual bias)', 'check'], ['jitter', 'Random position within each cell', 'check'], ['noise', 'Particle noise', 'check'], ['seed', 'Random seed', '', 1, 1, 9999, 1],
+  ]],
+];
+const getK = (p, k) => k.split('.').reduce((o, s) => o[s], p);
+const setK = (p, k, v) => { const ks = k.split('.'); const last = ks.pop(); ks.reduce((o, s) => o[s], p)[last] = v; };
+function wsParams() { const p = { ...state.p, emph: { ...state.p.emph } }; p.bias = state.aligned.bias * 10 ** (state.biasDb / 20); return p; }
+function buildParams() {
+  const box = $('#params'); box.innerHTML = `<p class="hint">Format: <b>${state.fmt.name}</b>. Every change also applies to the guided steps.</p>`;
+  const p = wsParams();
+  for (const [group, items] of SCHEMA) {
+    const h = document.createElement('h4'); h.textContent = group; box.appendChild(h);
+    for (const [k, label, unit, scale, min, max, step, show] of items) {
+      if (show && !show(p)) continue;
+      const row = document.createElement('div'); row.className = 'prm';
+      if (unit === 'select') {
+        const opts = k === 'particle' ? Object.entries(T.PARTICLES).map(([id, P]) => [id, P.name]) : [['record', 'record side (a real deck)'], ['playback', 'playback side (the prototype)']];
+        row.innerHTML = `<label>${label}</label><select>${opts.map(([v, n]) => `<option value="${v}" ${v === getK(p, k) ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+        row.querySelector('select').onchange = e => {
+          if (k === 'particle') { const P = T.PARTICLES[e.target.value]; Object.assign(state.p, { particle: e.target.value, hkMed: P.hk, sigHk: P.sigHk, sigTh: P.sigTh, mr: P.mr, pLen: P.len, pDiam: P.diam, packing: P.packing }); buildParams(); }
+          else state.p[k] = e.target.value;
+          changed();
+        };
+      } else if (unit === 'check') {
+        row.className = 'prm check';
+        row.innerHTML = `<label>${label}</label><input type="checkbox" ${getK(p, k) !== false && getK(p, k) ? 'checked' : ''}>`;
+        row.querySelector('input').onchange = e => { state.p[k] = e.target.checked; changed(); };
+      } else {
+        const v = getK(p, k) * scale;
+        row.innerHTML = `<label>${label}${unit ? ` (${unit})` : ''}</label><input type="number" step="${step}" value="${+v.toPrecision(5)}"><input type="range" min="${min}" max="${max}" step="${step}" value="${v}">`;
+        const [num, rng] = row.querySelectorAll('input');
+        const set = val => {
+          if (k === 'bias') { state.biasDb = 20 * Math.log10(Math.max(1e-3, val) / state.aligned.bias); }
+          else setK(state.p, k, val / scale);
+          if (k === 'outGain') state.userGain = true;
+          changed(k);
+        };
+        num.onchange = () => { rng.value = num.value; set(+num.value); };
+        rng.oninput = () => { num.value = rng.value; set(+rng.value); };
+      }
+      box.appendChild(row);
+    }
+  }
+}
+let calTimer = null;
+function changed(k) {
+  state.biasCurve = null;
+  if (k === 'outGain' || k === 'levelDb' || k === 'bias') return;
+  // keep the playback level matched to the input: recalibrate the playback gain after a change
+  clearTimeout(calTimer); calTimer = setTimeout(recalibrate, 400);
+}
+async function recalibrate() {
+  if (state.userGain) return;
+  $('#wsNote').textContent = 'Re-matching the playback level…';
+  const r = await pool.measure('calibrate', { ...wsParams(), layers: Math.min(8, state.p.layers), bins: Math.min(8, state.p.bins) });
+  state.p.outGain = r.outGain; state.aligned.outGain = r.outGain;
+  $('#wsNote').textContent = '';
+  if (!$('#workshop').hidden) { const el = [...$$('.prm')].find(r => r.textContent.startsWith('Playback gain')); if (el) { const [n, g] = el.querySelectorAll('input'); n.value = +r.outGain.toPrecision(5); g.value = r.outGain; } }
+}
+$('#realign').onclick = async () => {
+  $('#wsNote').textContent = 'Aligning: sweeping the bias, then setting the record EQ… (a few seconds)';
+  const r = await pool.measure('align', { ...wsParams(), levelDb: 0 }, { fA: state.p.V > 0.15 ? 10000 : state.p.V > 0.06 ? 6300 : state.p.V > 0.035 ? 10000 : 4000, overDb: state.p.V > 0.06 ? 3 : 2, fT: Math.min(16000, 16000 * Math.sqrt(state.p.V / 0.381)), trimF: Math.min(18000, 1.3 * Math.min(16000, 16000 * Math.sqrt(state.p.V / 0.381))) });
+  Object.assign(state.p, { bias: r.bias, trimDb: r.trimDb, trimF: r.trimF, drive: r.drive, outGain: r.outGain });
+  state.aligned = { ...r }; state.biasDb = 0; state.userGain = false;
+  $('#wsNote').textContent = `Aligned: bias ${r.bias.toFixed(2)}, record EQ +${r.trimDb.toFixed(1)} dB at ${(r.trimF / 1000).toFixed(1)} kHz.`;
+  buildParams();
+};
+$('#reset').onclick = () => { const lv = state.p.levelDb; loadFormat(state.fmt); state.p.levelDb = lv; state.userGain = false; buildParams(); $('#wsNote').textContent = 'Back to the format’s aligned settings.'; };
+const MEAS = {
+  biasCurve: r => plot($('#p_biasCurve'), { series: [{ name: '1 kHz', data: r.r1, color: col.a }, { name: '10 kHz', data: r.r10, color: col.b }], xlog: true, xlabel: 'bias field', ylabel: 'dB re aligned 1 kHz', ymin: -45, ymax: 6, marks: [{ x: r.bias, label: 'now' }], xticks: [0.5, 1, 2, 5, 10] }),
+  response: r => plot($('#p_response'), { series: [{ name: '−20 dB re MOL', data: r.small, color: col.a }, { name: 'at MOL: treble saturates', data: r.mol, color: col.b }], xlog: true, xlabel: 'Hz', ylabel: 'dB re 1 kHz', ymin: -30, ymax: 8, xticks: [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000] }),
+  levels: r => plot($('#p_levels'), { series: [{ name: 'output re input (dB)', data: r.pts.map(v => [v[0], v[1] - v[0]]), color: col.a }, { name: 'THD (%)', data: r.pts.map(v => [v[0], v[2]]), color: col.b }, { name: '3rd harmonic (%)', data: r.pts.map(v => [v[0], 100 * (v[3][2] || 0)]), color: col.d, width: 1 }],
+    xlabel: 'input re MOL (dB)', ylabel: 'dB  /  %', ymin: -12, ymax: 20, marks: [{ x: r.molDb, label: `MOL ${r.molDb >= 0 ? '+' : ''}${r.molDb.toFixed(1)} dB` }] }),
+  noise: r => plot($('#p_noise'), { series: [{ name: 'noise spectrum (dB/Hz)', data: r.spec, color: col.a }], xlog: true, xlabel: 'Hz', ylabel: 'dB', note: `S/N re MOL ${r.snr.toFixed(1)} dB · ${r.snrA.toFixed(1)} dB(A) · ${(r.perCell).toExponential(1)} particles per cell`, xticks: [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000] }),
+  depth: r => plot($('#p_depth'), { series: [{ name: '1 kHz', data: r[1000], color: col.a, dot: true }, { name: '10 kHz', data: r[10000], color: col.b, dot: true }], xlabel: 'depth below the head (µm)', ylabel: 'recorded magnetisation', ymin: 0 }),
+};
+async function measure(what) {
+  const btn = $(`[data-m="${what}"]`); btn.disabled = true; btn.textContent = 'Measuring…';
+  try { MEAS[what](await pool.measure(what, wsParams())); } catch (e) { $('#wsNote').textContent = e.message; }
+  btn.disabled = false; btn.textContent = 'Measure';
+}
+$$('[data-m]').forEach(b => b.onclick = () => measure(b.dataset.m));
+$('#measureAll').onclick = () => Object.keys(MEAS).forEach(measure);
+
+// ---------------------------------------------------------------- start
+buildFormats();
+loadFormat(state.fmt);
+syncGuided();
+unlock();
+measureBiasCurve();
+window.addEventListener('resize', () => { if (state.src) drawWave($('#srcwave'), state.src, state.start, state.len); drawBiasCurve(); if (state.out) { drawWave($('#outwave'), state.out, 0, null, '#e08a52'); drawSpectra(); } });

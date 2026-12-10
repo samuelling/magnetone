@@ -1,0 +1,2 @@
+/home/claude/goldinfinityapp/tools/tape/particle_tape.py:133: RuntimeWarning: invalid value encountered in scalar divide
+  return h[0], np.sqrt(sum(v * v for v in h[1:])) / h[0]
