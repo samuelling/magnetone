@@ -31,3 +31,13 @@ const c = Math.round(0.2 * FS), drop = { c0: c - 120, c1: c + 120, d: 1.0e-6 };
 const yd = read([rec(a, 1, 0, { drops: [drop] })]);
 const seg = (y, s) => rms(y, s - 0.002, s + 0.002);
 console.log(`1 µm flaw under the record head at 0.2 s: ${dB(seg(yd, 0.2) / seg(y0, 0.2)).toFixed(1)} dB at the flaw, ${dB(seg(yd, 0.12) / seg(y0, 0.12)).toFixed(2)} dB away from it`);
+// the flaw's effect by frequency: the full field shape at the greater distance costs the treble most
+for (const fr of [500, 2000, 5000, 8000]) {
+  const nn = Math.round(0.4 * FS), xs = Float32Array.from({ length: nn }, (_, i) => 0.08 * Math.sin(2 * Math.PI * fr * i / FS));
+  const as = T.headCurrent(xs, p, { emphasis: false, trim: false }), mid = Math.round(0.2 * FS);
+  const dr = { c0: mid - 400, c1: mid + 400, d: 1.0e-6 };
+  const clean = T.playbackWhole(p, m, T.recordTape(m, p, [rec(as, 1)], 0, nn, 1), nn);
+  const flawed = T.playbackWhole(p, m, T.recordTape(m, p, [rec(as, 1, 0, { drops: [dr] })], 0, nn, 1), nn);
+  const r2 = (y) => { let q = 0; for (let i = mid - 60; i < mid + 60; i++) q += y[i] * y[i]; return Math.sqrt(q); };
+  console.log(`1 µm flaw, ${fr} Hz recorded over it: ${dB(r2(flawed) / r2(clean)).toFixed(1)} dB at its peak`);
+}

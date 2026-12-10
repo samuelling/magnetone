@@ -244,6 +244,33 @@ export function buildModel(p) {
     gpb: layerResponse(p, { L, ys }, 1000).reduce((a, v) => a + v, 0) };
 }
 
+// The record head's field over a flaw: the same tables, rebuilt with every layer an extra distance d from the gap
+// (weaker and broader, so the shortest wavelengths and the bias near the surface suffer most). Same grid as the model.
+export function fieldTableAt(p, m, d) {
+  const { L, B, LB, G, xmin, dxg, cosb, sinb, ys } = m;
+  const lnS = new Float32Array(LB * G), SG = new Int8Array(LB * G), lnSmax = new Float32Array(LB * G);
+  for (let l = 0; l < L; l++) for (let gi = 0; gi < G; gi++) {
+    const [hx, hy] = karlqvist(xmin + gi * dxg, ys[l] + d, p.gRec);
+    for (let b = 0; b < B; b++) {
+      const along = hx * cosb[b] + hy * sinb[b], perp = -hx * sinb[b] + hy * cosb[b], o = (l * B + b) * G + gi;
+      lnS[o] = Math.log(Math.max(1e-30, (Math.abs(along) ** (2 / 3) + Math.abs(perp) ** (2 / 3)) ** 1.5));
+      SG[o] = along >= 0 ? 1 : -1;
+    }
+  }
+  for (let lb = 0; lb < LB; lb++) { let mx = -Infinity; for (let gi = G - 1; gi >= 0; gi--) { const o = lb * G + gi; mx = Math.max(mx, lnS[o], gi + 1 < G ? lnS[o + 1] : -Infinity); lnSmax[o] = mx; } }
+  return { lnS, lnSmax, SG };
+}
+// cached by spacing, quantised in steps of 1.4× from 0.05 µm (a few tables per worker: flaws are rare)
+function flawTable(p, m, d) {
+  const q = Math.max(0, Math.round(Math.log(d / 0.05e-6) / Math.log(1.4)));
+  const cache = m.flawCache || (m.flawCache = new Map());
+  let t = cache.get(q);
+  if (t) { cache.delete(q); cache.set(q, t); return t; }
+  t = fieldTableAt(p, m, 0.05e-6 * 1.4 ** q);
+  cache.set(q, t); if (cache.size > 12) cache.delete(cache.keys().next().value);
+  return t;
+}
+
 // ---------------------------------------------------------------- recording
 // a: head current (audio-rate) for global samples aStart … aStart+a.length-1; samples outside [0, nTotal) read 0.
 // Records cells j0 … j0+count-1 and returns their magnetisation along the tape, per layer (Float32Array count×L).
@@ -603,8 +630,7 @@ export function recordTape(m, p, passes, j0, count, tapeSeed = 1) {
   const zs = FN / (2 * FZ), lnTop = lnHk + (FZ - 0.01) * sigHk;
   const Fz = lnr => { const z = (lnr - lnHk) / sigHk; if (z <= -FZ) return 0; if (z >= FZ) return 1; const u = (z + FZ) * zs, iu = u | 0; return Ftab[iu] + (u - iu) * (Ftab[iu + 1] - Ftab[iu]); };
   const rmax = new Float64Array(LB), Fp = new Float64Array(LB), mm = new Float64Array(LB), done = new Uint8Array(LB), wt = new Float64Array(LB);
-  const dl = new Float64Array(L);   // extra log-attenuation of the record field per layer while a flaw lifts the tape off the head
-  const lnKof = d => Float64Array.from(m.ys, y => Math.log(Math.atan(p.gRec / (2 * (y + d))) / Math.atan(p.gRec / (2 * y))));
+
   const mB = new Float64Array(LB), vA = new Float64Array(LB);
   const ns = p.biasPair === false ? 1 : 2;
   for (let c = 0; c < count; c++) {
@@ -664,19 +690,22 @@ export function recordTape(m, p, passes, j0, count, tapeSeed = 1) {
         }
         if (!any) continue;
         if (!key) key = ps.id;
-        // a flaw under the record head during this pass: the particles sit further from the gap and see a weaker field
-        dl.fill(0);
-        if (ps.drops) for (const dr of ps.drops) if (j >= dr.c0 && j < dr.c1) { if (!dr.lnK) dr.lnK = lnKof(dr.d); for (let l = 0; l < L; l++) dl[l] = Math.min(dl[l], dr.lnK[l]); }
+        // a flaw under the record head during this pass: the tape rides up over it and settles back (a half-sine lift), and
+        // these particles see the head's field as it is at that greater distance
+        let dj = 0;
+        if (ps.drops) for (const dr of ps.drops) if (j >= dr.c0 && j < dr.c1) dj = Math.max(dj, dr.d * Math.sin(Math.PI * (j - dr.c0 + 0.5) / (dr.c1 - dr.c0)));
+        const ft = dj > 0.02e-6 ? flawTable(p, m, dj) : null;
+        const tS = ft ? ft.lnS : lnS, tSmax = ft ? ft.lnSmax : lnSmax, tSG = ft ? ft.SG : SG;
         for (let lb = 0; lb < LB; lb++) {
           if (done[lb]) continue;
-          const row = lb * G, dlb = dl[(lb / B) | 0], w = wt[lb];
+          const row = lb * G, w = wt[lb];
           let r = rmax[lb], F0 = Fp[lb], m0 = mm[lb];
           for (let s = M - 1; s >= 0; s--) {
-            const o = row + gix[s], l0 = lnS[o], gf = gfx[s];
-            const lnr = lnI[s] + dlb + l0 + gf * (lnS[o + 1] - l0);
-            if (lnr <= r) { if (lnIpre[s] + lnSmax[o] <= r) break; continue; }
+            const o = row + gix[s], l0 = tS[o], gf = gfx[s];
+            const lnr = lnI[s] + l0 + gf * (tS[o + 1] - l0);
+            if (lnr <= r) { if (lnIpre[s] + tSmax[o] <= r) break; continue; }
             const Fi = Fz(lnr);
-            m0 += w * sgI[s] * SG[o + (gf < 0.5 ? 0 : 1)] * (Fi - F0);
+            m0 += w * sgI[s] * tSG[o + (gf < 0.5 ? 0 : 1)] * (Fi - F0);
             F0 = Fi; r = lnr;
             if (lnr >= lnTop) { done[lb] = 1; remaining--; break; }
           }
