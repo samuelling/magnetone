@@ -27,13 +27,30 @@ export class Tape {
     chs.forEach((x, t) => {
       if (!x) return;
       if (erase) this.passes[t].push({ kind: 'erase', cell0, n: x.length, id: this.nextId++, level: eraseLevel });
-      const a = T.headCurrent(x, pe);
-      this.passes[t].push({ kind: 'rec', cell0, n: x.length, a, aStart: 0, bias: pe.bias, fBias: pe.fBias, phase: Math.random() / pe.fBias, id: this.nextId++ });
+      const a = T.headCurrent(x, pe), id = this.nextId++;
+      // flaws on the tape now, plus dust passing the head during this take, lift the tape off the record head
+      const toCells = d => ({ c0: Math.round(d.x / this.p.V * T.FS) - Math.round(d.len / this.p.V * T.FS / 2), c1: Math.round(d.x / this.p.V * T.FS) + Math.max(1, Math.round(d.len / this.p.V * T.FS / 2)), d: d.d });
+      const lengthM = this.cells / T.FS * this.p.V;
+      const drops = [...T.defects(this.p, lengthM, this.wear, this.seed), ...T.dust(this.p, lengthM, this.seed * 1009 + id)].map(toCells)
+        .filter(d => d.c1 > cell0 && d.c0 < cell0 + x.length);
+      this.passes[t].push({ kind: 'rec', cell0, n: x.length, a, aStart: 0, bias: pe.bias, fBias: pe.fBias, phase: Math.random() / pe.fBias, id, drops });
       this.orig[t].fill(0, cell0, cell0 + x.length); this.orig[t].set(x, cell0);
     });
-    this.storage = [];   // freshly written: what happened on the shelf before is overwritten (an approximation for unrecorded stretches)
   }
-  addBulkErase() { for (const ps of this.passes) ps.push({ kind: 'bulk', id: this.nextId++ }); this.storage = []; for (const o of this.orig) o.fill(0); }
+  // time on the shelf becomes part of the history: which particles turned thermally active, and the field of the neighbouring
+  // wraps at that moment. The current read-out updates straight away; later recordings re-read it through the history.
+  addShelf(seconds, tempC, rewound) {
+    const phi = T.thermalFraction(this.p, seconds, tempC);
+    this.storage.push({ seconds, tempC, rewound }); this.rewound = rewound;
+    this.flux = this.flux.map((y, t) => {
+      const f = T.printField(y, this.p, rewound);
+      this.passes[t].push({ kind: 'shelf', cell0: 0, n: this.cells, phi, f, id: this.nextId++ });
+      const z = new Float32Array(y.length); for (let i = 0; i < y.length; i++) z[i] = y[i] * (1 - phi) + phi * f[i];
+      return z;
+    });
+    return phi;
+  }
+  addBulkErase() { for (const ps of this.passes) ps.push({ kind: 'bulk', id: this.nextId++ }); for (const o of this.orig) o.fill(0); }
   // the tape's full read-out (flux, before playback electronics), re-rendered from its whole history
   async render(pool, sim, { onProgress, onVis } = {}) {
     const p = { ...this.p, layers: sim.layers, bins: sim.bins, noise: sim.noise ?? true, jitter: true, eraseLevel: this.p.eraseLevel };
@@ -48,8 +65,13 @@ export class Tape {
           if (ps.kind === 'bulk') { sl.length = 0; transfer.length = 0; sl.push({ kind: 'bulk', id: ps.id }); continue; }
           if (ps.cell0 + ps.n < lo || ps.cell0 > hi) continue;
           if (ps.kind === 'erase') { sl.push({ kind: 'erase', cell0: ps.cell0, n: ps.n, id: ps.id, level: ps.level }); continue; }
+          if (ps.kind === 'shelf') {
+            const s0 = Math.max(0, lo - 2), s1 = Math.min(ps.n, hi + 2), f = ps.f.slice(s0, s1);
+            sl.push({ kind: 'shelf', cell0: ps.cell0, n: ps.n, phi: ps.phi, f, fStart: s0, id: ps.id }); transfer.push(f.buffer); continue;
+          }
           const s0 = Math.max(0, lo - ps.cell0 - 2), s1 = Math.min(ps.n, hi - ps.cell0 + 2), a = ps.a.slice(s0, s1);
-          sl.push({ kind: 'rec', cell0: ps.cell0, n: ps.n, a, aStart: s0, bias: ps.bias, fBias: ps.fBias, phase: ps.phase, id: ps.id });
+          const drops = (ps.drops || []).filter(d => d.c1 > lo && d.c0 < hi).map(d => ({ c0: d.c0, c1: d.c1, d: d.d }));
+          sl.push({ kind: 'rec', cell0: ps.cell0, n: ps.n, a, aStart: s0, bias: ps.bias, fBias: ps.fBias, phase: ps.phase, id: ps.id, drops });
           transfer.push(a.buffer);
         }
         jobs.push({ t, j0, count, sl, transfer });
@@ -70,8 +92,7 @@ export class Tape {
     const p = this.p, lengthM = this.cells / T.FS * p.V;
     const dfx = T.defects(p, lengthM, this.wear, this.seed);
     return this.flux.map((y, t) => {
-      let z = T.dropouts(y, p, dfx);
-      if (this.storage.length) z = T.shelf(z, p, this.storage, this.rewound !== false);
+      let z = T.dropouts(y, p, dfx);   // flaws lift the tape off the playback head too (shelf time is already in the read-out)
       z = T.applyEmphasis(z, pe.emph, true);
       const g = pe.outGain || 1; for (let i = 0; i < z.length; i++) z[i] *= g;
       if (pe.transport && pe.wrms > 0) z = T.transport(z, { ...pe, V: p.V }, this.seed + 31 * t + this.plays);

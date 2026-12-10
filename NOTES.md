@@ -41,10 +41,18 @@
   within the storage time (attempt rate 1e9 /s) forget their state and follow the field of the neighbouring wraps through the
   base: (1 − e^(−k·coating))·e^(−k·base). Pre-/post-echo one wrap away (reel geometry), louder pre-echo when stored rewound.
   Calibrated so 15 ips print-through is about −55 dB after a day at room temperature (−48.6 dB after a year); cassette's thin base
-  is worse (`validation/printtest.mjs`). Applied to the read-out of places not rewritten since storage (a new recording clears
-  the shelf history for the whole tape: an approximation).
+  is worse (`validation/printtest.mjs`). Shelf time is a pass in the history: the active fraction (a random subset, independent
+  of switching field) and the neighbouring wraps' field at that moment. In the backward walk it claims its fraction of the
+  particles no newer pass reached and weights everything older by (1 − fraction), so a later recording rewrites only what
+  its bias reaches and the shelf life stays everywhere else, including the deep layers under an overdub without erasing.
+  Shelving updates the read-out at once (the same thing, linear when it is the newest pass); history and quick versions agree
+  to 0.6 dB (`validation/lifetest.mjs`).
 - Wear: flaws at fixed places (Poisson along the tape; length and extra spacing log-normal), more with plays, each a spacing
-  loss e^(−k·d) while it passes the head. Generated so that more wear only adds flaws.
+  loss e^(−k·d) while it passes the playback head. Generated so that more wear only adds flaws.
+- Flaws during recording: the flaws on the tape when a take is made, plus dust passing the head during that take, lift the
+  tape off the record head; each layer's field is scaled by the deep-gap field at the larger distance,
+  atan(g/2(y+d)) / atan(g/2y), which weakens both signal and bias there. A 1 µm flaw leaves a lasting dip of about 7 dB on
+  cassette. (A scaling of the field, not a recomputed field shape: the broadened trailing edge is not modelled.)
 - Generations: dub the tape's output onto a fresh tape; A/B still compares with the first sound.
 
 ## Assumed values
@@ -56,6 +64,6 @@ few dB below published deck specs; the relative ordering of formats is physical.
 ## Next
 
 - Layer-to-layer (demagnetising) interaction; self-demagnetisation at short wavelengths; asperity noise.
-- Shelf effects that survive partial re-recording; dropouts during recording (not only playback).
+- The record field's shape (not only its strength) over a flaw.
 - WebGPU for the cell loop; an iOS version (with the microphone off whenever the app is in the background).
 - An optical soundtrack exposed and developed through GOLD ∞'s grain engine (Charles & Mitasik, SMPTE 1978).

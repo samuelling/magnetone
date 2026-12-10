@@ -109,7 +109,7 @@ export function defaultParams(fmt, over = {}) {
     channels: fmt.channels, seed: 1,
     // tape life: erase head, base film (print-through), reel geometry, defects, thermal stability of the smallest particles
     gErase: fmt.gErase || 20e-6, eraseLevel: 8, base: fmt.base || 25e-6, hubR: fmt.hubR || 0.03, reelR: fmt.reelR || 0.08,
-    defectsPerM: fmt.defectsPerM ?? 0.1, betaMed: 70, betaSig: 0.45, printK: 0.95,
+    defectsPerM: fmt.defectsPerM ?? 0.1, dustPerM: fmt.defectsPerM ?? 0.1, betaMed: 70, betaSig: 0.45, printK: 0.95,
   };
   const al = ALIGNMENT[fmt.id];
   if (al && !over.particle) Object.assign(p, { bias: al.bias, trimDb: al.trimDb, trimF: al.trimF, drive: al.drive, outGain: al.outGain });
@@ -240,7 +240,8 @@ export function buildModel(p) {
   const perCellLayer = p.packing / vol * p.track * DX * p.thick / L;
   const nStrat = perCellLayer / B;
   return { L, B, LB, DX, ys, th, cosb, sinb, step, zone, M, G, xmin, dxg, lnS, lnSmax, SG, nStrat, perCell: perCellLayer * L,
-    Ftab, FZ, FN, lnHk: Math.log(p.hkMed), sigHk: p.sigHk, lnRerase };
+    Ftab, FZ, FN, lnHk: Math.log(p.hkMed), sigHk: p.sigHk, lnRerase,
+    gpb: layerResponse(p, { L, ys }, 1000).reduce((a, v) => a + v, 0) };
 }
 
 // ---------------------------------------------------------------- recording
@@ -601,7 +602,9 @@ export function recordTape(m, p, passes, j0, count, tapeSeed = 1) {
   const lnI = new Float64Array(M), lnIpre = new Float64Array(M), sgI = new Int8Array(M), gix = new Int32Array(M), gfx = new Float64Array(M);
   const zs = FN / (2 * FZ), lnTop = lnHk + (FZ - 0.01) * sigHk;
   const Fz = lnr => { const z = (lnr - lnHk) / sigHk; if (z <= -FZ) return 0; if (z >= FZ) return 1; const u = (z + FZ) * zs, iu = u | 0; return Ftab[iu] + (u - iu) * (Ftab[iu + 1] - Ftab[iu]); };
-  const rmax = new Float64Array(LB), Fp = new Float64Array(LB), mm = new Float64Array(LB), done = new Uint8Array(LB);
+  const rmax = new Float64Array(LB), Fp = new Float64Array(LB), mm = new Float64Array(LB), done = new Uint8Array(LB), wt = new Float64Array(LB);
+  const dl = new Float64Array(L);   // extra log-attenuation of the record field per layer while a flaw lifts the tape off the head
+  const lnKof = d => Float64Array.from(m.ys, y => Math.log(Math.atan(p.gRec / (2 * (y + d))) / Math.atan(p.gRec / (2 * y))));
   const mB = new Float64Array(LB), vA = new Float64Array(LB);
   const ns = p.biasPair === false ? 1 : 2;
   for (let c = 0; c < count; c++) {
@@ -610,12 +613,20 @@ export function recordTape(m, p, passes, j0, count, tapeSeed = 1) {
     mB.fill(0); vA.fill(0);
     let key = 0;
     for (let si = 0; si < ns; si++) {
-      rmax.fill(-Infinity); Fp.fill(0); mm.fill(0); done.fill(0);
+      rmax.fill(-Infinity); Fp.fill(0); mm.fill(0); done.fill(0); wt.fill(1);
       let remaining = LB;
       for (let pi = passes.length - 1; pi >= 0 && remaining > 0; pi--) {
         const ps = passes[pi];
         if (ps.kind === 'bulk') { remaining = 0; if (!key) key = ps.id; break; }
         if (j < ps.cell0 - zoneCells || j >= ps.cell0 + ps.n + zoneCells) continue;
+        if (ps.kind === 'shelf') {
+          // a stretch on the shelf: a random fraction phi of the particles not yet claimed by a newer pass forgot their state and
+          // lined up with the neighbouring wraps' field; the rest carry on back to whatever recorded them
+          if (j < ps.cell0 || j >= ps.cell0 + ps.n) continue;
+          const fi = j - ps.cell0 - ps.fStart, mp = fi >= 0 && fi < ps.f.length ? ps.f[fi] / m.gpb : 0;
+          for (let lb = 0; lb < LB; lb++) { if (done[lb]) continue; mm[lb] += wt[lb] * ps.phi * mp * (1 - Fp[lb]); wt[lb] *= 1 - ps.phi; }
+          continue;
+        }
         if (ps.kind === 'erase') {
           if (j < ps.cell0 || j >= ps.cell0 + ps.n) continue;
           if (!key) key = ps.id;
@@ -653,16 +664,19 @@ export function recordTape(m, p, passes, j0, count, tapeSeed = 1) {
         }
         if (!any) continue;
         if (!key) key = ps.id;
+        // a flaw under the record head during this pass: the particles sit further from the gap and see a weaker field
+        dl.fill(0);
+        if (ps.drops) for (const dr of ps.drops) if (j >= dr.c0 && j < dr.c1) { if (!dr.lnK) dr.lnK = lnKof(dr.d); for (let l = 0; l < L; l++) dl[l] = Math.min(dl[l], dr.lnK[l]); }
         for (let lb = 0; lb < LB; lb++) {
           if (done[lb]) continue;
-          const row = lb * G;
+          const row = lb * G, dlb = dl[(lb / B) | 0], w = wt[lb];
           let r = rmax[lb], F0 = Fp[lb], m0 = mm[lb];
           for (let s = M - 1; s >= 0; s--) {
             const o = row + gix[s], l0 = lnS[o], gf = gfx[s];
-            const lnr = lnI[s] + l0 + gf * (lnS[o + 1] - l0);
+            const lnr = lnI[s] + dlb + l0 + gf * (lnS[o + 1] - l0);
             if (lnr <= r) { if (lnIpre[s] + lnSmax[o] <= r) break; continue; }
             const Fi = Fz(lnr);
-            m0 += sgI[s] * SG[o + (gf < 0.5 ? 0 : 1)] * (Fi - F0);
+            m0 += w * sgI[s] * SG[o + (gf < 0.5 ? 0 : 1)] * (Fi - F0);
             F0 = Fi; r = lnr;
             if (lnr >= lnTop) { done[lb] = 1; remaining--; break; }
           }
@@ -697,25 +711,30 @@ function onePole(x, fc, high) {
   for (let i = 0; i < x.length; i++) { s = a * s + (1 - a) * x[i]; y[i] = high ? x[i] - s : s; }
   return y;
 }
-// y: one track's read-out (flux domain). storage: [{seconds, tempC}] since the last pass; rewound: start of the tape outermost.
+// The field of the neighbouring wraps at each place on the tape, expressed as the read-out it would leave if every particle
+// followed it: band-pass through the base (one high-pass pole at the coating, two low-pass poles at the base), one wrap of
+// the reel away on either side, the louder side depending on how the tape was wound. rewound: start of the take outermost.
+export function printField(y, p, rewound = true) {
+  const n = y.length, fH = p.V / (2 * Math.PI * p.thick), fL = p.V / (2 * Math.PI * p.base);
+  let b = onePole(y, fH, true); b = onePole(onePole(b, fL, false), fL, false);
+  const kp = Math.log(1 + p.thick / p.base) / p.thick, geo = (1 - Math.exp(-kp * p.thick)) * Math.exp(-kp * p.base);
+  const g = p.printK * geo * 4, h = p.thick + p.base + 3e-6, out = new Float32Array(n);
+  const pre = rewound ? 1 : 0.6, post = rewound ? 0.6 : 1;
+  const at = t => { const i0 = Math.floor(t); if (i0 < 0 || i0 >= n - 1) return 0; const f = t - i0; return b[i0] + f * (b[i0 + 1] - b[i0]); };
+  for (let i = 0; i < n; i++) {
+    const x = i / FS * p.V;
+    const r = rewound ? Math.sqrt(Math.max(p.hubR ** 2, p.reelR ** 2 - h * x / Math.PI)) : Math.sqrt(p.hubR ** 2 + h * x / Math.PI);
+    const d = 2 * Math.PI * r / p.V * FS;
+    out[i] = g * (pre * at(i + d) + post * at(i - d));
+  }
+  return out;
+}
+// Quick look without the tape history: the read-out after shelf time, applied directly.
 export function shelf(y, p, storage, rewound = true) {
   let phi = 0; for (const s of storage) phi = 1 - (1 - phi) * (1 - thermalFraction(p, s.seconds, s.tempC));
   if (phi <= 0) return y;
-  const n = y.length, fH = p.V / (2 * Math.PI * p.thick), fL = p.V / (2 * Math.PI * p.base);
-  // band-pass through the base: one high-pass pole at the coating, two low-pass poles at the base
-  let b = onePole(y, fH, true); b = onePole(onePole(b, fL, false), fL, false);
-  // peak of (1−e^(−kδ))e^(−kD) vs that of the filter above, so the level follows the field geometry
-  const kp = Math.log(1 + p.thick / p.base) / p.thick, geo = (1 - Math.exp(-kp * p.thick)) * Math.exp(-kp * p.base);
-  const g = p.printK * phi * geo * 4;
-  const h = p.thick + p.base + 3e-6, len = n / FS * p.V, out = new Float32Array(n);
-  const pre = rewound ? 1 : 0.6, post = rewound ? 0.6 : 1;
-  for (let i = 0; i < n; i++) {
-    const x = i / FS * p.V;   // metres from the start of the take
-    const r = rewound ? Math.min(p.reelR, Math.sqrt(p.reelR ** 2 - h * x / Math.PI)) : Math.sqrt(p.hubR ** 2 + h * x / Math.PI);
-    const d = 2 * Math.PI * r / p.V * FS;   // one wrap, in samples
-    const at = t => { const i0 = Math.floor(t); if (i0 < 0 || i0 >= n - 1) return 0; const f = t - i0; return b[i0] + f * (b[i0 + 1] - b[i0]); };
-    out[i] = y[i] * (1 - phi) + g * (pre * at(i + d) + post * at(i - d));
-  }
+  const f = printField(y, p, rewound), out = new Float32Array(y.length);
+  for (let i = 0; i < y.length; i++) out[i] = y[i] * (1 - phi) + phi * f[i];
   return out;
 }
 // Defects fixed on the tape (and more of them with wear): bits of debris or shed oxide lift the tape off the head, a
@@ -734,6 +753,17 @@ export function defects(p, lengthM, wear, seed) {
       const u = rand(), len = 0.0006 * Math.exp(0.8 * gauss()), d = 0.8e-6 * Math.exp(0.7 * gauss());
       if (!worn || u * MAXW < wear) list.push({ x, len, d: d * (1 + 0.3 * Math.min(wear, MAXW)) });
     }
+  }
+  return list;
+}
+// Dust that happens to pass the record head during one take (gone again afterwards): only that take is affected.
+export function dust(p, lengthM, seed) {
+  const rand = mulberry32(seed * 13 + 5), gauss = gaussian(rand), list = [];
+  let x = 0;
+  while (p.dustPerM > 0) {
+    x += -Math.log(1 - rand()) / p.dustPerM;
+    if (x >= lengthM) break;
+    list.push({ x, len: 0.0004 * Math.exp(0.7 * gauss()), d: 0.6e-6 * Math.exp(0.7 * gauss()) });
   }
   return list;
 }

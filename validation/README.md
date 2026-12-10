@@ -105,3 +105,4 @@ reach each particle sets it, so a running maximum of the reach and the switching
 
 - `tapetest.mjs`: the persistent tape. A fresh take equals the single-pass engine; recording over without erasing leaves a ghost; erase-head strength sweep; thermally unstable fraction on the shelf.
 - `printtest.mjs`: print-through level (pre-echo of a 1 kHz burst one wrap away) after a day, a year, 10 years and in a hot attic.
+- `lifetest.mjs`: shelf time as a pass in the history (matches the quick version; survives re-recording elsewhere) and a flaw under the record head (a lasting dip only there).

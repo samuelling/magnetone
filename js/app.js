@@ -328,9 +328,9 @@ $$('#shelfWind button').forEach(b => b.onclick = () => { state.shelf.w = b.datas
 const howLong = s => ({ 86400: 'a day', 2.6e6: 'a month', 3.15e7: 'a year', 3.15e8: '10 years', 1.26e9: '40 years' }[s] || `${s} s`);
 $('#shelve').onclick = () => {
   const t = state.tape; if (!t) return;
-  t.storage.push({ seconds: state.shelf.s, tempC: state.shelf.c }); t.rewound = state.shelf.w === 'rewound';
-  const total = t.storage.reduce((a, x) => a + x.seconds, 0), phi = 1 - t.storage.reduce((a, x) => a * (1 - T.thermalFraction(t.p, x.seconds, x.tempC)), 1);
-  afterTapeChange(`On the shelf ${howLong(state.shelf.s)} (${{ 12: 'cool cellar', 20: 'room temperature', 35: 'hot attic' }[state.shelf.c]}, ${t.rewound ? 'rewound' : 'tails out'}): ${(100 * phi).toFixed(1)} % of the particles have been thermally active since it was recorded.`);
+  for (const k of LIFE) t.p[k] = state.p[k];
+  const phi = t.addShelf(state.shelf.s, state.shelf.c, state.shelf.w === 'rewound');
+  afterTapeChange(`On the shelf ${howLong(state.shelf.s)} (${{ 12: 'cool cellar', 20: 'room temperature', 35: 'hot attic' }[state.shelf.c]}, ${state.shelf.w === 'rewound' ? 'rewound' : 'tails out'}): ${(100 * phi).toFixed(1)} % of the particles turned thermally active, forgot a little and took up the neighbouring wraps' field.`);
 };
 $$('#wearChips button').forEach(b => b.onclick = () => {
   const t = state.tape; if (!t) return;
