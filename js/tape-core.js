@@ -36,6 +36,7 @@ const IPS = 0.0254;
 export const FORMATS = [
   {
     id: 'reel15', name: 'Studio reel, 15 ips', group: 'Reel to reel',
+    base: 37e-6, hubR: 0.05, reelR: 0.13, defectsPerM: 0.02, gErase: 30e-6,
     blurb: '¼-inch tape, two tracks, running at 38 cm a second past wide-gap studio heads. The reference sound.',
     V: 15 * IPS, track: 2.0e-3, thick: 12e-6, gRec: 5e-6, dRec: 0.2e-6, gPb: 3e-6, dPb: 0.3e-6, headLen: 9.5e-3,
     fBias: 150e3, particle: 'ferricHO', emph: { type: 'std', t1: 35e-6, t2: 0 }, emphAlt: { type: 'std', t1: 50e-6, t2: 3180e-6 },
@@ -43,36 +44,42 @@ export const FORMATS = [
   },
   {
     id: 'reel75', name: 'Home reel, 7½ ips', group: 'Reel to reel',
+    base: 25e-6, hubR: 0.03, reelR: 0.085, defectsPerM: 0.05, gErase: 25e-6,
     blurb: '¼-inch tape, four tracks (two each way) at 19 cm a second. Warm, quiet, a little less top.',
     V: 7.5 * IPS, track: 1.0e-3, thick: 9e-6, gRec: 5e-6, dRec: 0.25e-6, gPb: 2e-6, dPb: 0.4e-6, headLen: 7e-3,
     fBias: 100e3, particle: 'ferric', emph: { type: 'std', t1: 50e-6, t2: 3180e-6 }, maxEqDb: 18, wrms: 0.08, channels: 2,
   },
   {
     id: 'reel375', name: 'Home reel, 3¾ ips', group: 'Reel to reel',
+    base: 25e-6, hubR: 0.03, reelR: 0.085, defectsPerM: 0.05, gErase: 25e-6,
     blurb: 'The same tape at half the speed: twice as much on a reel, wavelengths half as long, highs roll off early.',
     V: 3.75 * IPS, track: 1.0e-3, thick: 9e-6, gRec: 5e-6, dRec: 0.25e-6, gPb: 2e-6, dPb: 0.4e-6, headLen: 7e-3,
     fBias: 100e3, particle: 'ferric', emph: { type: 'std', t1: 90e-6, t2: 3180e-6 }, maxEqDb: 18, wrms: 0.15, channels: 2,
   },
   {
     id: 'cass1', name: 'Cassette, Type I', group: 'Cassette',
+    base: 12e-6, hubR: 0.011, reelR: 0.026, defectsPerM: 0.3, gErase: 15e-6,
     blurb: 'Ferric oxide in a cassette shell: 0.6 mm tracks at 4.76 cm a second. Hiss, soft highs, easy saturation.',
     V: 0.0476, track: 0.6e-3, thick: 5e-6, gRec: 2e-6, dRec: 0.15e-6, gPb: 1e-6, dPb: 0.15e-6, headLen: 1.2e-3,
     fBias: 105e3, particle: 'ferricFine', emph: { type: 'std', t1: 120e-6, t2: 3180e-6 }, maxEqDb: 18, wrms: 0.12, channels: 2, validated: true,
   },
   {
     id: 'cass2', name: 'Cassette, Type II', group: 'Cassette',
+    base: 12e-6, hubR: 0.011, reelR: 0.026, defectsPerM: 0.3, gErase: 15e-6,
     blurb: 'Chromium dioxide: higher coercivity, more bias, 70 µs playback EQ, so less hiss and brighter highs.',
     V: 0.0476, track: 0.6e-3, thick: 4.5e-6, gRec: 2e-6, dRec: 0.15e-6, gPb: 1e-6, dPb: 0.15e-6, headLen: 1.2e-3,
     fBias: 105e3, particle: 'chrome', emph: { type: 'std', t1: 70e-6, t2: 3180e-6 }, maxEqDb: 18, wrms: 0.12, channels: 2,
   },
   {
     id: 'cass4', name: 'Cassette, Type IV', group: 'Cassette',
+    base: 12e-6, hubR: 0.011, reelR: 0.026, defectsPerM: 0.3, gErase: 15e-6,
     blurb: 'Metal particle: very high coercivity and remanence. Needs a lot of bias; the most headroom a cassette has.',
     V: 0.0476, track: 0.6e-3, thick: 3.5e-6, gRec: 2e-6, dRec: 0.15e-6, gPb: 1e-6, dPb: 0.15e-6, headLen: 1.2e-3,
     fBias: 105e3, particle: 'metal', emph: { type: 'std', t1: 70e-6, t2: 3180e-6 }, maxEqDb: 18, wrms: 0.12, channels: 2,
   },
   {
     id: 'super8', name: 'Super 8 sound stripe', group: 'Film',
+    base: 130e-6, hubR: 0.02, reelR: 0.06, defectsPerM: 0.5, gErase: 15e-6,
     blurb: 'A 0.8 mm magnetic stripe on the edge of the film, at 7.6 cm a second, with the camera’s automatic level.',
     V: 0.0761, track: 0.8e-3, thick: 8e-6, gRec: 2e-6, dRec: 0.3e-6, gPb: 1.2e-6, dPb: 1.0e-6, headLen: 0, lowCut: 40,
     fBias: 60e3, zone: 12e-6, particle: 'ferric', emph: { type: 'shelf', tau: 120e-6, ratio: 10 }, maxEqDb: 18, wrms: 0.25,
@@ -80,6 +87,7 @@ export const FORMATS = [
   },
   {
     id: 'dictation', name: 'Dictation microcassette', group: 'Dictation',
+    base: 6e-6, hubR: 0.005, reelR: 0.012, defectsPerM: 0.5, gErase: 10e-6,
     blurb: 'A tiny mono track crawling at 2.4 cm a second, made for speech: narrow band, wobbly, noisy, with automatic level.',
     V: 0.024, track: 0.5e-3, thick: 4e-6, gRec: 1.5e-6, dRec: 0.5e-6, gPb: 1.5e-6, dPb: 0.6e-6, headLen: 1.0e-3,
     fBias: 60e3, particle: 'ferric', emph: { type: 'std', t1: 120e-6, t2: 0 }, maxEqDb: 12, wrms: 0.4, channels: 1, agc: true,
@@ -99,6 +107,9 @@ export function defaultParams(fmt, over = {}) {
     emph: { ...fmt.emph }, maxEqDb: fmt.maxEqDb, azimuthMin: 0, wrms: fmt.wrms, agc: !!fmt.agc, super8Flutter: !!fmt.super8Flutter,
     bias: 3.0, drive: 0.25, trimDb: 0, trimF: 12000, levelDb: 0, jitter: true, noise: true, transport: true, biasPair: true,
     channels: fmt.channels, seed: 1,
+    // tape life: erase head, base film (print-through), reel geometry, defects, thermal stability of the smallest particles
+    gErase: fmt.gErase || 20e-6, eraseLevel: 8, base: fmt.base || 25e-6, hubR: fmt.hubR || 0.03, reelR: fmt.reelR || 0.08,
+    defectsPerM: fmt.defectsPerM ?? 0.1, betaMed: 70, betaSig: 0.45, printK: 0.95,
   };
   const al = ALIGNMENT[fmt.id];
   if (al && !over.particle) Object.assign(p, { bias: al.bias, trimDb: al.trimDb, trimF: al.trimF, drive: al.drive, outGain: al.outGain });
@@ -213,12 +224,23 @@ export function buildModel(p) {
   // switching-field CDF of the log-normal hk, tabulated on z = ln(r / hk_med) / σ
   const FZ = 8, FN = 4096, Ftab = new Float64Array(FN + 2);
   for (let i = 0; i <= FN + 1; i++) Ftab[i] = normCdf(-FZ + 2 * FZ * i / FN);
+  // erase head: its largest reach on each stratum (an AC erase leaves what it reaches demagnetised)
+  const lnRerase = new Float64Array(LB), ge = p.gErase || 20e-6;
+  for (let l = 0; l < L; l++) for (let b = 0; b < B; b++) {
+    let mx = 0;
+    for (let i = 0; i <= 600; i++) {
+      const [hx, hy] = karlqvist(-2 * ge + 4 * ge * i / 600, ys[l], ge);
+      const along = hx * cosb[b] + hy * sinb[b], perp = -hx * sinb[b] + hy * cosb[b];
+      mx = Math.max(mx, (Math.abs(along) ** (2 / 3) + Math.abs(perp) ** (2 / 3)) ** 1.5);
+    }
+    lnRerase[l * B + b] = Math.log((p.eraseLevel || 8) * mx);
+  }
   // particles per stratum (cell × layer × angle bin), from particle size and packing
   const vol = Math.PI / 4 * (p.pDiam * 1e-6) ** 2 * (p.pLen * 1e-6);
   const perCellLayer = p.packing / vol * p.track * DX * p.thick / L;
   const nStrat = perCellLayer / B;
   return { L, B, LB, DX, ys, th, cosb, sinb, step, zone, M, G, xmin, dxg, lnS, lnSmax, SG, nStrat, perCell: perCellLayer * L,
-    Ftab, FZ, FN, lnHk: Math.log(p.hkMed), sigHk: p.sigHk };
+    Ftab, FZ, FN, lnHk: Math.log(p.hkMed), sigHk: p.sigHk, lnRerase };
 }
 
 // ---------------------------------------------------------------- recording
@@ -547,4 +569,191 @@ export function align(p, opts = {}) {
   let tLo = -6, tHi = opts.maxTrim ?? 36;
   if (at(tHi) < 0) tLo = tHi; else for (let it = 0; it < 18; it++) { const mid = (tLo + tHi) / 2; if (at(mid) < 0) tLo = mid; else tHi = mid; }
   return { bias: q.bias, trimDb: (tLo + tHi) / 2, curve, peakBias: bBest };
+}
+
+
+// ---------------------------------------------------------------- the persistent tape
+// A tape is its history of passes, oldest first:
+//   { kind: 'rec', cell0, n, a, aStart, bias, fBias, phase, id }  record head: head current a (pass-local samples)
+//   { kind: 'erase', cell0, n, id }                                erase head: demagnetises what it reaches
+//   { kind: 'bulk', id }                                           bulk eraser: everything
+// cell0 is the tape cell under the head at the pass's first sample. A particle's state is set by the LAST step, over the
+// whole history, whose reach covers it: so each stratum is walked backwards through the newest pass, then the one before
+// it, keeping one running maximum. Particles no pass ever reached keep the factory (bulk-erased) state. An erase head that
+// saturates the coating ends the walk, so a fresh take costs about one pass; recording without erasing does not, and the
+// old take survives where the new bias did not reach (deep layers, high switching fields).
+// Noise and the position within each cell are fixed properties of each place on the tape (hashed from cell and tape seed):
+// the binomial part is redrawn when a pass rewrites the cell, the density (modulation) part never changes.
+export function hash32(a, b, c) {
+  let h = Math.imul(a ^ 0x9E3779B9, 0x85EBCA6B) ^ Math.imul((b + 0x632BE5AB) | 0, 0xC2B2AE35) ^ Math.imul((c + 0x27D4EB2F) | 0, 0x165667B1);
+  h ^= h >>> 16; h = Math.imul(h, 0x7FEB352D); h ^= h >>> 15; h = Math.imul(h, 0x846CA68B); h ^= h >>> 16;
+  return h >>> 0;
+}
+const hashU = (a, b, c) => (hash32(a, b, c) + 0.5) / 4294967296;
+const gaussH = (a, b, c) => Math.sqrt(-2 * Math.log(hashU(a, b, c))) * Math.cos(2 * Math.PI * hashU(a, b, c ^ 0x5bd1e995));
+
+export function recordTape(m, p, passes, j0, count, tapeSeed = 1) {
+  const { L, B, LB, M, G, xmin, dxg, lnS, lnSmax, SG, cosb, Ftab, FZ, FN, lnHk, sigHk, lnRerase } = m;
+  const out = new Float32Array(count * L);
+  const V = p.V, zoneT = m.zone / V, zoneCells = Math.ceil(zoneT * FS) + 3;
+  const nEff = m.nStrat / Math.max(1, p.clump), mod = p.modNoise;
+  const cos2 = cosb.map(c => c * c);
+  const lnI = new Float64Array(M), lnIpre = new Float64Array(M), sgI = new Int8Array(M), gix = new Int32Array(M), gfx = new Float64Array(M);
+  const zs = FN / (2 * FZ), lnTop = lnHk + (FZ - 0.01) * sigHk;
+  const Fz = lnr => { const z = (lnr - lnHk) / sigHk; if (z <= -FZ) return 0; if (z >= FZ) return 1; const u = (z + FZ) * zs, iu = u | 0; return Ftab[iu] + (u - iu) * (Ftab[iu + 1] - Ftab[iu]); };
+  const rmax = new Float64Array(LB), Fp = new Float64Array(LB), mm = new Float64Array(LB), done = new Uint8Array(LB);
+  const mB = new Float64Array(LB), vA = new Float64Array(LB);
+  const ns = p.biasPair === false ? 1 : 2;
+  for (let c = 0; c < count; c++) {
+    const j = j0 + c;
+    const jit = p.jitter ? hashU(j, tapeSeed, 17) - 0.5 : 0;
+    mB.fill(0); vA.fill(0);
+    let key = 0;
+    for (let si = 0; si < ns; si++) {
+      rmax.fill(-Infinity); Fp.fill(0); mm.fill(0); done.fill(0);
+      let remaining = LB;
+      for (let pi = passes.length - 1; pi >= 0 && remaining > 0; pi--) {
+        const ps = passes[pi];
+        if (ps.kind === 'bulk') { remaining = 0; if (!key) key = ps.id; break; }
+        if (j < ps.cell0 - zoneCells || j >= ps.cell0 + ps.n + zoneCells) continue;
+        if (ps.kind === 'erase') {
+          if (j < ps.cell0 || j >= ps.cell0 + ps.n) continue;
+          if (!key) key = ps.id;
+          const off = ps.level ? Math.log(ps.level / (p.eraseLevel || 8)) : 0;   // this pass's erase head strength
+          for (let lb = 0; lb < LB; lb++) {
+            if (done[lb]) continue;
+            const lnR = lnRerase[lb] + off;
+            if (lnR > rmax[lb]) { Fp[lb] = Fz(lnR); rmax[lb] = lnR; if (lnR >= lnTop) { done[lb] = 1; remaining--; } }
+          }
+          continue;
+        }
+        // a record pass: the bias runs while the pass runs, so cells at its ends see a partial passage (punch in/out)
+        const F = ps.fBias, twoF = 2 * F, tEnd = ps.n / FS, alen = ps.a.length;
+        const tc = (j - ps.cell0 + jit) / FS - (ns > 1 ? 0.25 / F : 0) + si * 0.5 / F;
+        const kFirst = Math.ceil(twoF * (tc - zoneT - ps.phase) - 0.5);
+        let any = false;
+        for (let s = 0; s < M; s++) {
+          const k = kFirst + s, tk = (0.25 + 0.5 * k) / F + ps.phase;
+          if (tk < 0 || tk > tEnd) { lnI[s] = -Infinity; sgI[s] = 1; }
+          else {
+            const gpos = tk * FS; let au = 0;
+            if (gpos <= ps.n - 1) {
+              const i0 = Math.floor(gpos), fr = gpos - i0, li = i0 - ps.aStart;
+              const v0 = li >= 0 && li < alen ? ps.a[li] : 0, v1 = li + 1 >= 0 && li + 1 < alen ? ps.a[li + 1] : 0;
+              au = v0 + fr * (v1 - v0);
+            }
+            const I = au + ((k & 1) ? -ps.bias : ps.bias);
+            lnI[s] = I === 0 ? -Infinity : Math.log(Math.abs(I)); sgI[s] = I >= 0 ? 1 : -1;
+            any = true;
+          }
+          const gp = (V * (tc - tk) - xmin) / dxg;
+          let gi = Math.floor(gp); if (gi < 0) gi = 0; else if (gi > G - 2) gi = G - 2;
+          gix[s] = gi; gfx[s] = gp - gi;
+          lnIpre[s] = s > 0 ? Math.max(lnIpre[s - 1], lnI[s]) : lnI[s];
+        }
+        if (!any) continue;
+        if (!key) key = ps.id;
+        for (let lb = 0; lb < LB; lb++) {
+          if (done[lb]) continue;
+          const row = lb * G;
+          let r = rmax[lb], F0 = Fp[lb], m0 = mm[lb];
+          for (let s = M - 1; s >= 0; s--) {
+            const o = row + gix[s], l0 = lnS[o], gf = gfx[s];
+            const lnr = lnI[s] + l0 + gf * (lnS[o + 1] - l0);
+            if (lnr <= r) { if (lnIpre[s] + lnSmax[o] <= r) break; continue; }
+            const Fi = Fz(lnr);
+            m0 += sgI[s] * SG[o + (gf < 0.5 ? 0 : 1)] * (Fi - F0);
+            F0 = Fi; r = lnr;
+            if (lnr >= lnTop) { done[lb] = 1; remaining--; break; }
+          }
+          rmax[lb] = r; Fp[lb] = F0; mm[lb] = m0;
+        }
+      }
+      for (let lb = 0; lb < LB; lb++) { mB[lb] += mm[lb] / ns; vA[lb] += (1 - mm[lb] * mm[lb]) / ns; }
+    }
+    for (let l = 0; l < L; l++) {
+      let mx = 0, va = 0, vb = 0;
+      for (let b = 0; b < B; b++) { const lb = l * B + b; mx += cosb[b] * mB[lb]; va += cos2[b] * vA[lb]; vb += cos2[b] * mod * mB[lb] * mB[lb]; }
+      let v = mx / B;
+      if (p.noise) v += (Math.sqrt(va / nEff) * gaussH(j, l + 101 * key, tapeSeed) + Math.sqrt(vb / nEff) * gaussH(j, l, tapeSeed ^ 0x2545F491)) / B;
+      out[c * L + l] = v;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- tape life: storage, wear, dropouts
+// Print-through and self-erasure on the shelf. The smallest particles are thermally unstable: the fraction whose energy
+// barrier (KV/kT, log-normal across particles) is crossed within storage time t (attempt rate 1e9 /s) slowly forget their
+// recorded state and align with the field from the neighbouring wraps. That field reaches through the base film:
+// (1 − e^(−k·coating)) · e^(−k·base), a band-pass peaking near λ ≈ 2π·base. Warmer storage lowers every barrier.
+export function thermalFraction(p, seconds, tempC = 20) {
+  if (!seconds) return 0;
+  const lnft = Math.log(1e9 * seconds), beta = p.betaMed * 293 / (273 + tempC);
+  return normCdf((Math.log(lnft) - Math.log(beta)) / p.betaSig);
+}
+function onePole(x, fc, high) {
+  const a = Math.exp(-2 * Math.PI * fc / FS), y = new Float32Array(x.length); let s = 0;
+  for (let i = 0; i < x.length; i++) { s = a * s + (1 - a) * x[i]; y[i] = high ? x[i] - s : s; }
+  return y;
+}
+// y: one track's read-out (flux domain). storage: [{seconds, tempC}] since the last pass; rewound: start of the tape outermost.
+export function shelf(y, p, storage, rewound = true) {
+  let phi = 0; for (const s of storage) phi = 1 - (1 - phi) * (1 - thermalFraction(p, s.seconds, s.tempC));
+  if (phi <= 0) return y;
+  const n = y.length, fH = p.V / (2 * Math.PI * p.thick), fL = p.V / (2 * Math.PI * p.base);
+  // band-pass through the base: one high-pass pole at the coating, two low-pass poles at the base
+  let b = onePole(y, fH, true); b = onePole(onePole(b, fL, false), fL, false);
+  // peak of (1−e^(−kδ))e^(−kD) vs that of the filter above, so the level follows the field geometry
+  const kp = Math.log(1 + p.thick / p.base) / p.thick, geo = (1 - Math.exp(-kp * p.thick)) * Math.exp(-kp * p.base);
+  const g = p.printK * phi * geo * 4;
+  const h = p.thick + p.base + 3e-6, len = n / FS * p.V, out = new Float32Array(n);
+  const pre = rewound ? 1 : 0.6, post = rewound ? 0.6 : 1;
+  for (let i = 0; i < n; i++) {
+    const x = i / FS * p.V;   // metres from the start of the take
+    const r = rewound ? Math.min(p.reelR, Math.sqrt(p.reelR ** 2 - h * x / Math.PI)) : Math.sqrt(p.hubR ** 2 + h * x / Math.PI);
+    const d = 2 * Math.PI * r / p.V * FS;   // one wrap, in samples
+    const at = t => { const i0 = Math.floor(t); if (i0 < 0 || i0 >= n - 1) return 0; const f = t - i0; return b[i0] + f * (b[i0 + 1] - b[i0]); };
+    out[i] = y[i] * (1 - phi) + g * (pre * at(i + d) + post * at(i - d));
+  }
+  return out;
+}
+// Defects fixed on the tape (and more of them with wear): bits of debris or shed oxide lift the tape off the head, a
+// spacing loss e^(−k·d) for as long as the defect takes to pass. Positions come from the tape seed, so every playback
+// hits the same ones.
+export function defects(p, lengthM, wear, seed) {
+  // the tape's own flaws, then the ones wear will add: drawn once at the densest wear we allow, each with a threshold,
+  // so more plays add defects without moving the ones already there
+  const MAXW = 50, list = [];
+  for (const [rate, worn, sd] of [[p.defectsPerM, false, 3], [p.defectsPerM * MAXW, true, 11]]) {
+    const rand = mulberry32(seed * 7 + sd), gauss = gaussian(rand);
+    let x = 0;
+    while (rate > 0) {
+      x += -Math.log(1 - rand()) / rate;
+      if (x >= lengthM) break;
+      const u = rand(), len = 0.0006 * Math.exp(0.8 * gauss()), d = 0.8e-6 * Math.exp(0.7 * gauss());
+      if (!worn || u * MAXW < wear) list.push({ x, len, d: d * (1 + 0.3 * Math.min(wear, MAXW)) });
+    }
+  }
+  return list;
+}
+export function dropouts(y, p, list) {
+  if (!list.length) return y;
+  const out = Float32Array.from(y), n = y.length;
+  for (const dft of list) {
+    const c = Math.round(dft.x / p.V * FS), half = Math.max(8, Math.round(dft.len / p.V * FS / 2)), pad = 512;
+    const s0 = c - half - pad, N = nextPow2(2 * (half + pad));
+    if (s0 + N < 0 || s0 >= n) continue;
+    const re = new Float64Array(N), im = new Float64Array(N);
+    for (let i = 0; i < N; i++) { const k = s0 + i; re[i] = k >= 0 && k < n ? y[k] : 0; }
+    fft(re, im);
+    for (let i = 0; i < N; i++) { const f = (i <= N / 2 ? i : N - i) * FS / N, g = Math.exp(-2 * Math.PI * f / p.V * dft.d); re[i] *= g; im[i] *= g; }
+    fft(re, im, true);
+    for (let i = 0; i < N; i++) {
+      const k = s0 + i; if (k < 0 || k >= n) continue;
+      const u = Math.abs(i - (half + pad)) / half, w = u < 1 ? 1 : u < 1 + pad / half ? 0.5 + 0.5 * Math.cos(Math.PI * (u - 1) * half / pad) : 0;
+      out[k] = out[k] * (1 - w) + (re[i] / N) * w;
+    }
+  }
+  return out;
 }

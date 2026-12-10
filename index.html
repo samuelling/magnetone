@@ -88,6 +88,16 @@
   <section class="step" id="s4">
     <h2><span class="n">4</span><span class="lbltext">4 · Record</span></h2>
     <div class="body">
+      <div class="tapebox">
+        <div class="tapelabel"><div id="tapeLabel">No tape in the machine yet: the first recording loads a blank one.</div><ol id="history"></ol></div>
+        <div class="tapeopts">
+          <div class="row wrap"><span class="lbl">Erase head</span><div class="chips" id="eraseChips"><button data-e="on">On</button><button data-e="worn">Worn</button><button data-e="off">Off</button></div></div>
+          <div class="row wrap" id="trackRow"><span class="lbl">Tracks</span><div class="chips" id="trackChips"><button data-t="both">Both</button><button data-t="0">Left only</button><button data-t="1">Right only</button></div></div>
+          <div class="row wrap sliders"><label>Start on the tape at <input type="range" id="tapePos" min="0" max="0" step="0.1" value="0"> <output id="tapePosV">0.0 s</output></label></div>
+          <div class="row wrap"><button class="btn small" id="newTape">Load a blank tape</button></div>
+          <p class="hint" id="eraseNote"></p>
+        </div>
+      </div>
       <div class="row wrap"><button class="btn primary big" id="go">Record to tape</button><button class="btn" id="cancel" hidden>Cancel</button><span id="eta" class="hint"></span></div>
       <canvas id="reels" class="reels"></canvas>
       <div class="row counterrow"><span class="counter" id="counter">000.0</span><div class="progress"><div id="prog"></div></div></div>
@@ -131,6 +141,36 @@
   </div>
 </main>
 
+<section class="step" id="s6">
+    <h2><span class="n">6</span><span class="lbltext">6 · Life of the tape</span></h2>
+    <div class="body">
+      <p class="hint">These happen to the tape you made, as they would to a real one. Step 5 plays the result; “Original” stays the sound you first recorded, so A/B shows everything the tape has been through.</p>
+      <div class="two">
+        <div>
+          <h3>On the shelf</h3>
+          <div class="row wrap"><div class="chips" id="shelfTime"><button data-s="86400">A day</button><button data-s="2.6e6">A month</button><button data-s="3.15e7">A year</button><button data-s="3.15e8">10 years</button><button data-s="1.26e9">40 years</button></div></div>
+          <div class="row wrap" style="margin-top:6px"><div class="chips" id="shelfTemp"><button data-c="12">Cool cellar</button><button data-c="20">Room</button><button data-c="35">Hot attic</button></div><div class="chips" id="shelfWind"><button data-w="rewound">Rewound</button><button data-w="tails">Tails out</button></div></div>
+          <div class="row wrap" style="margin-top:8px"><button class="btn" id="shelve">Put it on the shelf</button></div>
+          <p class="hint">The smallest particles are only just stable. Over months and years heat lets some of them flip: they forget the recording a little and line up with the field of the wrap lying against them, through the base film. That is print-through: a faint pre-echo (or post-echo) one turn of the reel away. Warmth speeds it up; storing tails out turns the louder pre-echo into a post-echo.</p>
+          <h3>Wear</h3>
+          <div class="chips" id="wearChips"><button data-n="10">Play it 10 times</button><button data-n="100">100 times</button><button data-n="1000">1000 times</button></div>
+          <p class="hint">Every tape has a few flaws (dust, a bit of shed oxide) at fixed places; each lifts the tape off the head for an instant, a dropout. Playing sheds more. The flaws stay where they are, so you hear the same ones every time.</p>
+        </div>
+        <div>
+          <h3>Copies</h3>
+          <button class="btn" id="dub">Dub it to a fresh tape</button>
+          <p class="hint">Plays this tape into another blank of the same kind: hiss, treble loss and distortion stack up generation by generation.</p>
+          <h3>Record over it</h3>
+          <p class="hint">Pick another sound in step 1 and record with the erase head off or worn: the bias of the new take only reaches some of the particles, and the old take survives underneath. Record one track only to overdub.</p>
+          <h3>Degauss</h3>
+          <button class="btn" id="bulk">Bulk erase the tape</button>
+          <p class="hint">A strong slowly fading AC field that scrambles every particle: back to a blank (but now worn) tape.</p>
+        </div>
+      </div>
+      <p class="spec" id="lifeNote"></p>
+    </div>
+  </section>
+
 <section class="how">
   <details>
     <summary>How it’s done</summary>
@@ -157,6 +197,8 @@
     <h4>Playback</h4>
     <p>By reciprocity the playback head reads each layer through its own sensitivity: gap loss, spacing loss, and deeper layers further away. The head’s finite
       length gives the low-frequency head bump; azimuth error loses treble. Then the standard playback equaliser (IEC/NAB time constants) and the transport’s wow and flutter.</p>
+    <h4>The tape remembers</h4>
+    <p>A tape is kept as its history: every pass of the erase head and every recording, with the exact head current that went in. To play it, each place on the tape is read back through that history from the newest pass to the oldest. The last swing to reach a particle sets it, and an erase head that saturates the coating ends the search. So recording without erasing leaves the old take wherever the new bias did not reach (the deep layers and the hardest particles), a worn erase head leaves a ghost, and each place on the tape keeps its own fixed scatter of particles. Shelf life (print-through and slow forgetting from thermally unstable particles, through the base film to the next wrap), dropouts at fixed flaws that multiply with wear, and dubbing generation after generation follow from the same tape.</p>
     <h4>Alignment</h4>
     <p>Each format is aligned as a technician would: bias set by the overbias method, then the record EQ’s treble boost set for flat response, and the level set so a
       −6 dBFS sine reaches the tape’s maximum output level (3 % distortion).</p>

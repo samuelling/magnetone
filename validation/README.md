@@ -102,3 +102,6 @@ reach each particle sets it, so a running maximum of the reach and the switching
   sine reaches MOL at 3 % THD) and writes `js/align.js`. It also prints S/N. Noise comes from the particle count (size, packing,
   coating, track width) with no per-format noise knob. Unweighted / A-weighted S/N re MOL comes out as: cassette I 41 / 44.5,
   II 46 / 50, IV 51 / 55, 3¾ ips 52 / 56, 7½ ips 55 / 59, 15 ips 68 / 73 dB.
+
+- `tapetest.mjs`: the persistent tape. A fresh take equals the single-pass engine; recording over without erasing leaves a ghost; erase-head strength sweep; thermally unstable fraction on the shelf.
+- `printtest.mjs`: print-through level (pre-echo of a 1 kHz burst one wrap away) after a day, a year, 10 years and in a hot attic.

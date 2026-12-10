@@ -25,6 +25,28 @@
   Super 8. Record EQ treble boost: a broad peak (Q 0.5) set during alignment.
 - Transport: wow + flutter + low-passed random speed deviation at the format's weighted rms, applied by cubic resampling.
 
+## The persistent tape (js/tape.js, recordTape in js/tape-core.js)
+
+- A tape is its history of passes per track: erase-head passes, record passes (with the exact head current, bias and bias
+  phase), bulk erasures. Reading a place on the tape walks that history newest → oldest with one running maximum per
+  stratum: the last step to reach a particle sets it. An erase pass demagnetises everything up to its reach (its largest
+  astroid reach on that stratum, from a wide-gap Karlqvist field); a saturating erase ends the walk. Untouched particles keep
+  the factory bulk-erased state. A fresh take matches the single-pass engine exactly (`validation/tapetest.mjs`).
+- Emerges: recording without erasing leaves the old take about 33 dB down (cassette, aligned bias); a worn erase head at 0.8×
+  the median switching field leaves −42 dB, at 0.5× −7.5 dB; a healthy one erases completely. Punch in/out edges come from
+  the bias running only while the pass runs.
+- Per-place constants: the position within each cell and the density (modulation) part of the noise are hashed from the cell
+  and the tape's seed; the binomial part is redrawn when a pass rewrites the cell.
+- Shelf: the fraction of particles whose energy barrier (KV/kT log-normal, median 70, σ 0.45, scaled by 293 K / T) is crossed
+  within the storage time (attempt rate 1e9 /s) forget their state and follow the field of the neighbouring wraps through the
+  base: (1 − e^(−k·coating))·e^(−k·base). Pre-/post-echo one wrap away (reel geometry), louder pre-echo when stored rewound.
+  Calibrated so 15 ips print-through is about −55 dB after a day at room temperature (−48.6 dB after a year); cassette's thin base
+  is worse (`validation/printtest.mjs`). Applied to the read-out of places not rewritten since storage (a new recording clears
+  the shelf history for the whole tape: an approximation).
+- Wear: flaws at fixed places (Poisson along the tape; length and extra spacing log-normal), more with plays, each a spacing
+  loss e^(−k·d) while it passes the head. Generated so that more wear only adds flaws.
+- Generations: dub the tape's output onto a fresh tape; A/B still compares with the first sound.
+
 ## Assumed values
 
 Head gaps, spacings, coating thicknesses, particle sizes and packing fractions are typical figures, not measurements. The alignment
@@ -33,7 +55,7 @@ few dB below published deck specs; the relative ordering of formats is physical.
 
 ## Next
 
-- Dropouts and asperity noise; print-through; layer-to-layer (demagnetising) interaction; self-demagnetisation at short wavelengths.
-- Erase head and multiple generations (dub of a dub).
+- Layer-to-layer (demagnetising) interaction; self-demagnetisation at short wavelengths; asperity noise.
+- Shelf effects that survive partial re-recording; dropouts during recording (not only playback).
 - WebGPU for the cell loop; an iOS version (with the microphone off whenever the app is in the background).
 - An optical soundtrack exposed and developed through GOLD ∞'s grain engine (Charles & Mitasik, SMPTE 1978).

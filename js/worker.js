@@ -85,6 +85,13 @@ self.onmessage = e => {
       const cols = 256, L = model.L, vis = new Float32Array(cols * L), step = d.count / cols;
       for (let c = 0; c < cols; c++) { const i = Math.floor(c * step); for (let l = 0; l < L; l++) vis[c * L + l] = Mx[i * L + l]; }
       self.postMessage({ type: 'chunk', id: d.id, y, vis, L }, [y.buffer, vis.buffer]);
+    } else if (d.type === 'tape') {
+      setup(d.params);
+      const Mx = T.recordTape(model, params, d.passes, d.j0, d.count, d.seed);
+      const y = T.playChunk(Mx, model.L, d.count, spectra, NFFT);
+      const cols = 256, L = model.L, vis = new Float32Array(cols * L), step = d.count / cols;
+      for (let c = 0; c < cols; c++) { const i = Math.floor(c * step); for (let l = 0; l < L; l++) vis[c * L + l] = Mx[i * L + l]; }
+      self.postMessage({ type: 'tape', id: d.id, y, vis, L }, [y.buffer, vis.buffer]);
     } else if (d.type === 'measure') {
       self.postMessage({ type: 'measure', id: d.id, result: measures[d.what](d.params, d.opts || {}) });
     }

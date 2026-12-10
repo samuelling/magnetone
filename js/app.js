@@ -1,6 +1,7 @@
 // TAPE ∞ app: the guided steps and the advanced workshop share one set of parameters.
 import * as T from './tape-core.js';
-import { Pool, recordToTape } from './render.js';
+import { Pool } from './render.js';
+import { Tape } from './tape.js';
 import { decodeFile, MicRecorder, demoSound, wavBlob, ABPlayer, audioCtx } from './audio.js';
 import { plot, stripe } from './plots.js';
 import { VU, Reels } from './vintage.js';
@@ -20,6 +21,7 @@ const state = {
   fmt: T.formatById('cass1'), p: null, aligned: null,   // aligned: the format's bias/trim/drive/outGain
   biasDb: 0, quality: 'fine', clipPeak: 0,
   out: null, orig: null, recording: false, store: [],
+  tape: null, eraseMode: 'on', trackSel: 'both', shelf: { s: 3.15e7, c: 20, w: 'rewound' },
 };
 
 // ---------------------------------------------------------------- params
@@ -55,6 +57,7 @@ function unlock() {
   $('#s2').classList.toggle('done', has);
   $('#s5').classList.toggle('locked', !state.out);
   $('#s4').classList.toggle('done', !!state.out);
+  $('#s6').classList.toggle('locked', !(state.tape && state.tape.recorded));
 }
 
 // ---------------------------------------------------------------- step 1: sound in
@@ -183,7 +186,7 @@ function syncGuided() {
   }
   $('#level').value = p.levelDb; $('#bias').value = state.biasDb;
   $$('#quality button').forEach(b => b.classList.toggle('on', b.dataset.q === state.quality));
-  updateMeter(); updateBiasNote(); drawBiasCurve();
+  updateMeter(); updateBiasNote(); drawBiasCurve(); updateTapePanel();
 }
 
 // ---------------------------------------------------------------- step 3: level & bias
@@ -233,40 +236,124 @@ function drawBiasCurve() {
   });
 }
 
-// ---------------------------------------------------------------- step 4: record
-$('#go').onclick = async () => {
-  if (state.recording) return;
-  player.stop();
-  const p = effParams();
-  let sel = selection();
-  if (p.channels === 1 && sel.length > 1) { const m = new Float32Array(sel[0].length); for (let i = 0; i < m.length; i++) m[i] = 0.5 * (sel[0][i] + sel[1][i]); sel = [m]; }
+// ---------------------------------------------------------------- step 4: record onto the tape in the machine
+const LIFE = ['base', 'hubR', 'reelR', 'defectsPerM', 'betaMed', 'betaSig', 'printK'];   // shelf and wear knobs follow the workshop live
+function ensureTape() {
+  if (!state.tape || state.tape.fmt.id !== state.fmt.id) {
+    const had = state.tape;
+    state.tape = new Tape(state.fmt, effParams());
+    if (had) state.tape.log.push(`(A blank ${state.fmt.name} replaced the ${had.fmt.name} tape.)`);
+  }
+  return state.tape;
+}
+function tapeChannels(sel, tape) {
+  if (tape.tracks === 1) {
+    if (sel.length === 1) return [sel[0]];
+    const m = new Float32Array(sel[0].length); for (let i = 0; i < m.length; i++) m[i] = 0.5 * (sel[0][i] + sel[1][i]); return [m];
+  }
+  const L = sel[0], R = sel[sel.length - 1];
+  return state.trackSel === '0' ? [L, null] : state.trackSel === '1' ? [null, R] : [L, R];
+}
+function updateTapePanel() {
+  const t = state.tape;
+  $('#trackRow').hidden = state.fmt.channels === 1;
+  $$('#eraseChips button').forEach(b => b.classList.toggle('on', b.dataset.e === state.eraseMode));
+  $$('#trackChips button').forEach(b => b.classList.toggle('on', b.dataset.t === state.trackSel));
+  $('#eraseNote').textContent = { on: 'The erase head runs ahead of the record head and wipes the coating first.', worn: 'A worn erase head: its field no longer reaches the hardest particles, so a ghost of what was there survives.', off: 'Erase head off: the new take is recorded straight over the old one, which only partly gives way to the new bias.' }[state.eraseMode];
+  if (!t) { $('#tapeLabel').textContent = 'No tape in the machine yet: the first recording loads a blank one.'; $('#history').innerHTML = ''; $('#tapePos').max = 0; return; }
+  const passes = Math.max(...t.passes.map(ps => { let n = 0; for (const x of ps) n = x.kind === 'bulk' ? 0 : n + (x.kind === 'rec'); return n; }));   // takes since the last bulk erase
+  $('#tapeLabel').textContent = `${t.fmt.name} · ${t.generation > 1 ? `generation ${t.generation} · ` : ''}${mmss(t.seconds)} used · ${passes} take${passes === 1 ? '' : 's'} · ${t.defectCount()} flaws`;
+  $('#history').innerHTML = t.log.map(x => `<li>${x}</li>`).join('');
+  $('#tapePos').max = Math.max(0, t.seconds).toFixed(1);
+  $('#tapePosV').textContent = mmss(+$('#tapePos').value);
+}
+$$('#eraseChips button').forEach(b => b.onclick = () => { state.eraseMode = b.dataset.e; updateTapePanel(); });
+$$('#trackChips button').forEach(b => b.onclick = () => { state.trackSel = b.dataset.t; updateTapePanel(); });
+$('#tapePos').oninput = () => { $('#tapePosV').textContent = mmss(+$('#tapePos').value); };
+$('#newTape').onclick = () => { state.tape = null; $('#tapePos').value = 0; updateTapePanel(); unlock(); };
+
+// render the tape from its history, with the reels turning and the stripe filling in
+async function renderTape(what) {
+  const tape = state.tape, pe = effParams(), total = tape.seconds;
   reels.pack = 0; reels.running = true; counter(0);
   state.recording = true; state.store = []; $('#go').disabled = true; $('#cancel').hidden = false; $('#prog').style.width = '0';
-  const L = p.layers, total = sel[0].length / T.FS;
-  $('#eta').textContent = `Recording ${total.toFixed(1)} s of ${sel.length === 1 ? 'mono' : 'stereo'} sound onto ${state.fmt.name} on ${pool.n} threads…`;
+  $('#eta').textContent = `${what} on ${pool.n} threads…`;
   try {
-    const out = await recordToTape(pool, sel, p, {
-      onProgress: (f, t) => { $('#prog').style.width = (f * 100) + '%'; reels.pack = f; counter(f * total); if (f > 0.04) $('#eta').textContent = `${Math.round(f * 100)} % · about ${Math.max(1, Math.round(t / f - t))} s left`; },
+    await tape.render(pool, { layers: pe.layers, bins: pe.bins }, {
+      onProgress: (f, t) => { $('#prog').style.width = (f * 100) + '%'; reels.pack = f; counter(f * total); if (f > 0.04) $('#eta').textContent = `${what}: ${Math.round(f * 100)} % · about ${Math.max(1, Math.round(t / f - t))} s left`; },
       onVis: (ch, pos, len, vis, L2) => { if (ch === 0) { const st = { pos, len, vis }; state.store.push(st); stripe($('#stripe'), [st], L2, state.store.length === 1); state.stripeL = L2; } },
     });
-    const orig = selection();
-    const tape = out.length === 1 ? [out[0], out[0]] : out;
-    state.out = tape; state.orig = orig.length === 1 ? [orig[0], orig[0]] : orig;
-    player.set(state.orig, state.out);
-    let pk = 0; for (const c of tape) for (const v of c) pk = Math.max(pk, Math.abs(v));
-    state.outPeak = pk;
-    $('#eta').textContent = `Done: ${total.toFixed(1)} s on ${state.fmt.name}.`;
-    drawWave($('#outwave'), state.out, 0, null, '#ffb347');
-    drawSpectra();
-    $('#dlnote').textContent = pk > 1 ? `The tape's output peaks at ${(20 * Math.log10(pk)).toFixed(1)} dBFS; the WAV is scaled down to fit.` : '';
-    unlock();
-    $('#s5').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#eta').textContent = `Done: ${what[0].toLowerCase() + what.slice(1)}.`;
+    return true;
   } catch (err) {
     $('#eta').textContent = err.message === 'cancelled' ? 'Cancelled.' : 'Something went wrong: ' + err.message;
+    return false;
   } finally {
     state.recording = false; reels.running = false; $('#go').disabled = false; $('#cancel').hidden = true;
   }
+}
+// what the tape sounds like now (flaws, shelf life, electronics, transport), into step 5
+function afterTapeChange(note, scroll = true) {
+  const tape = state.tape, pe = effParams();
+  for (const k of LIFE) tape.p[k] = state.p[k];
+  const out = tape.playback(pe), dup = a => (a.length === 1 ? [a[0], a[0]] : a);
+  state.out = dup(out); state.orig = dup(tape.orig.map(o => o.slice(0, tape.cells)));
+  player.set(state.orig, state.out);
+  let pk = 0; for (const c of state.out) for (const v of c) pk = Math.max(pk, Math.abs(v));
+  state.outPeak = pk;
+  drawWave($('#outwave'), state.out, 0, null, '#ffb347');
+  drawSpectra();
+  $('#dlnote').textContent = pk > 1 ? `The tape's output peaks at ${(20 * Math.log10(pk)).toFixed(1)} dBFS; the WAV is scaled down to fit.` : '';
+  if (note) { tape.log.push(note); $('#lifeNote').textContent = note; }
+  updateTapePanel(); unlock();
+  if (scroll) $('#s5').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+$('#go').onclick = async () => {
+  if (state.recording) return;
+  player.stop();
+  const pe = effParams(), tape = ensureTape(), sel = selection();
+  const chs = tapeChannels(sel, tape), start = Math.min(+$('#tapePos').value, tape.seconds);
+  const erase = state.eraseMode !== 'off', eraseLevel = state.eraseMode === 'worn' ? 0.8 : null;
+  tape.addRecord(chs, start, pe, { erase, eraseLevel });
+  const tr = tape.tracks === 1 ? '' : state.trackSel === 'both' ? '' : state.trackSel === '0' ? ', left track only' : ', right track only';
+  const ok = await renderTape(`Recording ${mmss(sel[0].length / T.FS)} onto ${tape.fmt.name}`);
+  if (ok) afterTapeChange(`${state.srcName}: ${mmss(start)}–${mmss(start + sel[0].length / T.FS)}${tr}, erase head ${state.eraseMode}, level ${pe.levelDb >= 0 ? '+' : ''}${pe.levelDb} dB, bias ${state.biasDb >= 0 ? '+' : ''}${state.biasDb} dB.`);
 };
+
+// ---------------------------------------------------------------- step 6: the life of the tape
+const pick = (sel, key, val) => $$(sel + ' button').forEach(b => b.classList.toggle('on', b.dataset[key] === String(val)));
+$$('#shelfTime button').forEach(b => b.onclick = () => { state.shelf.s = +b.dataset.s; pick('#shelfTime', 's', b.dataset.s); });
+$$('#shelfTemp button').forEach(b => b.onclick = () => { state.shelf.c = +b.dataset.c; pick('#shelfTemp', 'c', b.dataset.c); });
+$$('#shelfWind button').forEach(b => b.onclick = () => { state.shelf.w = b.dataset.w; pick('#shelfWind', 'w', b.dataset.w); });
+const howLong = s => ({ 86400: 'a day', 2.6e6: 'a month', 3.15e7: 'a year', 3.15e8: '10 years', 1.26e9: '40 years' }[s] || `${s} s`);
+$('#shelve').onclick = () => {
+  const t = state.tape; if (!t) return;
+  t.storage.push({ seconds: state.shelf.s, tempC: state.shelf.c }); t.rewound = state.shelf.w === 'rewound';
+  const total = t.storage.reduce((a, x) => a + x.seconds, 0), phi = 1 - t.storage.reduce((a, x) => a * (1 - T.thermalFraction(t.p, x.seconds, x.tempC)), 1);
+  afterTapeChange(`On the shelf ${howLong(state.shelf.s)} (${{ 12: 'cool cellar', 20: 'room temperature', 35: 'hot attic' }[state.shelf.c]}, ${t.rewound ? 'rewound' : 'tails out'}): ${(100 * phi).toFixed(1)} % of the particles have been thermally active since it was recorded.`);
+};
+$$('#wearChips button').forEach(b => b.onclick = () => {
+  const t = state.tape; if (!t) return;
+  const n = +b.dataset.n; t.plays += n; t.wear += n * 0.01;
+  afterTapeChange(`Played ${n} more times (${t.plays} in all): ${t.defectCount()} flaws along ${mmss(t.seconds)} of tape.`);
+});
+$('#dub').onclick = async () => {
+  const old = state.tape; if (!old || !old.recorded) return;
+  player.stop();
+  const src = old.playback(effParams()), pe = effParams();
+  const fresh = new Tape(old.fmt, effParams(), { generation: old.generation + 1 });
+  fresh.addRecord(src, 0, pe, { erase: true });
+  fresh.orig = old.orig.map(o => Float32Array.from(o));   // A/B keeps comparing with the very first sound
+  fresh.log = [...old.log, `— dubbed to a fresh ${old.fmt.name} (generation ${old.generation + 1}) —`];
+  state.tape = fresh;
+  if (await renderTape(`Dubbing to generation ${fresh.generation}`)) afterTapeChange(null);
+};
+$('#bulk').onclick = async () => {
+  const t = state.tape; if (!t) return;
+  player.stop(); t.addBulkErase();
+  if (await renderTape('Bulk erasing')) afterTapeChange('Bulk erased: blank again, apart from its flaws and wear.');
+};
+pick('#shelfTime', 's', state.shelf.s); pick('#shelfTemp', 'c', state.shelf.c); pick('#shelfWind', 'w', state.shelf.w);
 $('#cancel').onclick = () => pool.cancel();
 
 // ---------------------------------------------------------------- step 5: listen
@@ -346,6 +433,12 @@ const SCHEMA = [
     ['eqMode', 'Loss make-up', 'select'], ['maxEqDb', 'Playback EQ limit', 'dB', 1, 0, 30, 0.5], ['outGain', 'Playback gain', '', 1, 0.001, 50, 0.001], ['agc', 'Automatic level (camera)', 'check'],
   ]],
   ['Transport', [['wrms', 'Wow & flutter (weighted rms)', '%', 1, 0, 2, 0.01], ['transport', 'Transport on', 'check']]],
+  ['Tape life (next blank tape; shelf and wear apply now)', [
+    ['gErase', 'Erase head gap', 'µm', 1e6, 2, 80, 0.5], ['eraseLevel', 'Erase head field (× median switching field)', '', 1, 0.2, 20, 0.1],
+    ['base', 'Base film thickness', 'µm', 1e6, 3, 150, 0.5], ['reelR', 'Full reel radius', 'mm', 1000, 5, 200, 1], ['hubR', 'Hub radius', 'mm', 1000, 2, 80, 0.5],
+    ['defectsPerM', 'Flaws per metre of new tape', '', 1, 0, 5, 0.01], ['betaMed', 'Energy barrier KV/kT (median)', '', 1, 20, 200, 1],
+    ['betaSig', 'Energy barrier spread σ (log)', '', 1, 0.05, 1, 0.01], ['printK', 'Print-through coupling', '', 1, 0, 5, 0.01],
+  ]],
   ['Simulation', [
     ['layers', 'Layers through the coating', '', 1, 1, 24, 1], ['bins', 'Easy-axis angle bins', '', 1, 1, 24, 1],
     ['biasPair', 'Bias-phase pair (cancel residual bias)', 'check'], ['jitter', 'Random position within each cell', 'check'], ['noise', 'Particle noise', 'check'], ['seed', 'Random seed', '', 1, 1, 9999, 1],
@@ -436,5 +529,6 @@ buildFormats();
 loadFormat(state.fmt);
 syncGuided();
 unlock();
+updateTapePanel();
 measureBiasCurve();
 window.addEventListener('resize', () => { if (state.store.length) stripe($('#stripe'), state.store, state.stripeL, true); if (state.src) drawWave($('#srcwave'), state.src, state.start, state.len); drawBiasCurve(); if (state.out) { drawWave($('#outwave'), state.out, 0, null, '#ffb347'); drawSpectra(); } });
