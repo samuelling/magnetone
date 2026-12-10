@@ -3,12 +3,17 @@ import * as T from './tape-core.js';
 import { Pool, recordToTape } from './render.js';
 import { decodeFile, MicRecorder, demoSound, wavBlob, ABPlayer, audioCtx } from './audio.js';
 import { plot, stripe } from './plots.js';
+import { VU, Reels } from './vintage.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const pool = new Pool();
 const player = new ABPlayer();
 const mic = new MicRecorder();
-const col = { a: '#e08a52', b: '#5aaae6', c: '#efe6d6', d: '#e8a33d', e: '#7fbf6a' };
+const col = { a: '#ffb347', b: '#6dff9e', c: '#dfffe6', d: '#ff6b4a', e: '#9ad7ff' };
+const vuLevel = new VU($('#vuLevel'), { label: 'VU', sub: 'PEAK · 0 = TAPE MOL' });
+const vuL = new VU($('#vuL'), { label: 'VU', sub: 'LEFT · 0 = MOL' }), vuR = new VU($('#vuR'), { label: 'VU', sub: 'RIGHT · 0 = MOL' });
+const reels = new Reels($('#reels'));
+const counter = s => { $('#counter').textContent = String(Math.floor(s)).padStart(3, '0') + '.' + Math.floor((s % 1) * 10); };
 
 const state = {
   src: null, srcName: '', start: 0, len: 20,
@@ -109,7 +114,7 @@ $('#playSrc').onclick = () => {
   s.onended = () => { state.srcPlayer = null; $('#playSrc').textContent = '▶ Play this'; };
 };
 
-function drawWave(cv, chs, start = 0, len = null, color = '#c8703f') {
+function drawWave(cv, chs, start = 0, len = null, color = '#6dff9e') {
   const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   cv.width = W * dpr; cv.height = H * dpr;
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -122,8 +127,8 @@ function drawWave(cv, chs, start = 0, len = null, color = '#c8703f') {
   }
   if (len !== null) {
     const dur = n / T.FS, a = start / dur * W, b = Math.min(1, (start + len) / dur) * W;
-    g.fillStyle = 'rgba(21,17,14,.65)'; g.fillRect(0, 0, a, H); g.fillRect(b, 0, W - b, H);
-    g.strokeStyle = '#efe6d6'; g.strokeRect(a + .5, .5, b - a - 1, H - 1);
+    g.fillStyle = 'rgba(2,12,6,.72)'; g.fillRect(0, 0, a, H); g.fillRect(b, 0, W - b, H);
+    g.strokeStyle = '#c9ffd6'; g.strokeRect(a + .5, .5, b - a - 1, H - 1);
   }
 }
 
@@ -166,8 +171,8 @@ function syncGuided() {
 function peakReMOL() { return 20 * Math.log10(Math.max(1e-6, state.clipPeak) * 10 ** (state.p.levelDb / 20) / 0.5); }
 function updateMeter() {
   if (!state.p) return;
-  const db = peakReMOL(), x = Math.max(0, Math.min(1, (db + 24) / 36));
-  $('#meterFill').style.width = (100 - x * 100) + '%';
+  const db = peakReMOL();
+  vuLevel.set(state.clipPeak < 1e-5 ? -60 : db);
   const lvl = state.p.levelDb;
   $('#levelNote').textContent = state.clipPeak < 1e-5 ? 'Silence: the tape will play back its own noise.' :
     `Level ${lvl >= 0 ? '+' : ''}${lvl.toFixed(1)} dB: the loudest peak reaches the tape at ${db >= 0 ? '+' : ''}${db.toFixed(1)} dB re its maximum output level. ` +
@@ -204,7 +209,7 @@ function drawBiasCurve() {
   plot(cv, {
     series: [{ name: '1 kHz', data: r.r1, color: col.a }, { name: '10 kHz', data: r.r10, color: col.b }],
     xlog: true, xlabel: 'bias field (× median switching field)', ylabel: 'output, dB', ymin: -40, ymax: 6,
-    marks: [{ x: state.aligned.bias, label: 'aligned', color: '#a89a86' }, { x: cur, label: 'now', color: '#efe6d6' }],
+    marks: [{ x: state.aligned.bias, label: 'aligned', color: '#5fae77' }, { x: cur, label: 'now', color: '#dfffe6' }],
     xticks: [0.5, 1, 2, 5, 10],
   });
 }
@@ -216,12 +221,13 @@ $('#go').onclick = async () => {
   const p = effParams();
   let sel = selection();
   if (p.channels === 1 && sel.length > 1) { const m = new Float32Array(sel[0].length); for (let i = 0; i < m.length; i++) m[i] = 0.5 * (sel[0][i] + sel[1][i]); sel = [m]; }
+  reels.pack = 0; reels.running = true; counter(0);
   state.recording = true; state.store = []; $('#go').disabled = true; $('#cancel').hidden = false; $('#prog').style.width = '0';
   const L = p.layers, total = sel[0].length / T.FS;
   $('#eta').textContent = `Recording ${total.toFixed(1)} s of ${sel.length === 1 ? 'mono' : 'stereo'} sound onto ${state.fmt.name} on ${pool.n} threads…`;
   try {
     const out = await recordToTape(pool, sel, p, {
-      onProgress: (f, t) => { $('#prog').style.width = (f * 100) + '%'; if (f > 0.04) $('#eta').textContent = `${Math.round(f * 100)} % · about ${Math.max(1, Math.round(t / f - t))} s left`; },
+      onProgress: (f, t) => { $('#prog').style.width = (f * 100) + '%'; reels.pack = f; counter(f * total); if (f > 0.04) $('#eta').textContent = `${Math.round(f * 100)} % · about ${Math.max(1, Math.round(t / f - t))} s left`; },
       onVis: (ch, pos, len, vis, L2) => { if (ch === 0) { state.store.push({ pos, len, vis }); stripe($('#stripe'), state.store, L2); } },
     });
     const orig = selection();
@@ -231,7 +237,7 @@ $('#go').onclick = async () => {
     let pk = 0; for (const c of tape) for (const v of c) pk = Math.max(pk, Math.abs(v));
     state.outPeak = pk;
     $('#eta').textContent = `Done: ${total.toFixed(1)} s on ${state.fmt.name}.`;
-    drawWave($('#outwave'), state.out, 0, null, '#e08a52');
+    drawWave($('#outwave'), state.out, 0, null, '#ffb347');
     drawSpectra();
     $('#dlnote').textContent = pk > 1 ? `The tape's output peaks at ${(20 * Math.log10(pk)).toFixed(1)} dBFS; the WAV is scaled down to fit.` : '';
     unlock();
@@ -239,23 +245,28 @@ $('#go').onclick = async () => {
   } catch (err) {
     $('#eta').textContent = err.message === 'cancelled' ? 'Cancelled.' : 'Something went wrong: ' + err.message;
   } finally {
-    state.recording = false; $('#go').disabled = false; $('#cancel').hidden = true;
+    state.recording = false; reels.running = false; $('#go').disabled = false; $('#cancel').hidden = true;
   }
 };
 $('#cancel').onclick = () => pool.cancel();
 
 // ---------------------------------------------------------------- step 5: listen
 $('#play').onclick = () => {
-  if (player.playing) { player.stop(); $('#play').textContent = '▶ Play'; return; }
-  player.play(0); $('#play').textContent = '■ Stop';
-  player.onend = () => { $('#play').textContent = '▶ Play'; };
+  if (player.playing) { player.stop(); stopped(); return; }
+  player.play(0); $('#play').textContent = '■ Stop'; reels.running = true;
+  player.onend = stopped;
   tick();
 };
+function stopped() { $('#play').textContent = '▶ Play'; reels.running = false; vuL.set(-60); vuR.set(-60); }
+const MOLRMS = 0.5 / Math.SQRT2;
 function tick() {
   if (!player.playing) return;
-  drawWave($('#outwave'), state.out, 0, null, player.which === 'tape' ? '#e08a52' : '#a89a86');
+  const [l, r] = player.levels();
+  vuL.set(20 * Math.log10(l / MOLRMS + 1e-9)); vuR.set(20 * Math.log10(r / MOLRMS + 1e-9));
+  reels.pack = player.position / player.duration; counter(player.position);
+  drawWave($('#outwave'), state.out, 0, null, player.which === 'tape' ? '#ffb347' : '#6dff9e');
   const cv = $('#outwave'), g = cv.getContext('2d'), x = player.position / player.duration * cv.clientWidth;
-  g.fillStyle = '#efe6d6'; g.fillRect(x, 0, 1.5, cv.clientHeight);
+  g.fillStyle = '#ffffff'; g.fillRect(x, 0, 1.5, cv.clientHeight);
   requestAnimationFrame(tick);
 }
 function setAB(which) { player.toggle(which); $$('#ab button').forEach(b => b.classList.toggle('on', b.dataset.ab === which)); }
@@ -287,7 +298,7 @@ function ltas(chs) {   // long-term average spectrum, dB
 }
 function drawSpectra() {
   const a = ltas(state.orig), b = ltas(state.out), top = Math.max(...a.map(v => v[1]), ...b.map(v => v[1]));
-  plot($('#specPlot'), { series: [{ name: 'original', data: a.map(([f, v]) => [f, v - top]), color: '#a89a86', width: 1.5 }, { name: 'tape', data: b.map(([f, v]) => [f, v - top]), color: col.a }],
+  plot($('#specPlot'), { series: [{ name: 'original', data: a.map(([f, v]) => [f, v - top]), color: '#6dff9e', width: 1.5 }, { name: 'tape', data: b.map(([f, v]) => [f, v - top]), color: col.a }],
     xlog: true, xlabel: 'Hz', ylabel: 'average level, dB', ymin: -100, ymax: 3, xticks: [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000] });
 }
 
@@ -406,4 +417,4 @@ loadFormat(state.fmt);
 syncGuided();
 unlock();
 measureBiasCurve();
-window.addEventListener('resize', () => { if (state.src) drawWave($('#srcwave'), state.src, state.start, state.len); drawBiasCurve(); if (state.out) { drawWave($('#outwave'), state.out, 0, null, '#e08a52'); drawSpectra(); } });
+window.addEventListener('resize', () => { if (state.src) drawWave($('#srcwave'), state.src, state.start, state.len); drawBiasCurve(); if (state.out) { drawWave($('#outwave'), state.out, 0, null, '#ffb347'); drawSpectra(); } });

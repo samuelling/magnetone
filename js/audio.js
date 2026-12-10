@@ -134,7 +134,11 @@ export class ABPlayer {
     this.gA.gain.value = this.which === 'original' ? 1 : 0; this.gB.gain.value = this.which === 'tape' ? 1 : 0;
     this.sA = c.createBufferSource(); this.sB = c.createBufferSource();
     this.sA.buffer = this.bufA; this.sB.buffer = this.bufB;
-    this.sA.connect(this.gA).connect(c.destination); this.sB.connect(this.gB).connect(c.destination);
+    // both versions meet on one bus, which the VU meters read
+    this.bus = c.createGain(); this.bus.connect(c.destination);
+    const sp = c.createChannelSplitter(2); this.bus.connect(sp);
+    this.an = [c.createAnalyser(), c.createAnalyser()]; this.an.forEach((an, i) => { an.fftSize = 2048; sp.connect(an, i); });
+    this.sA.connect(this.gA).connect(this.bus); this.sB.connect(this.gB).connect(this.bus);
     const t = c.currentTime + 0.05;
     this.sA.start(t, from); this.sB.start(t, from);
     this.t0 = t - from; this.playing = true;
@@ -147,6 +151,11 @@ export class ABPlayer {
     const c = audioCtx(), t = c.currentTime;
     this.gA.gain.setTargetAtTime(which === 'original' ? 1 : 0, t, 0.008);
     this.gB.gain.setTargetAtTime(which === 'tape' ? 1 : 0, t, 0.008);
+  }
+  // rms per channel over the last ~40 ms
+  levels() {
+    if (!this.playing || !this.an) return [0, 0];
+    return this.an.map(an => { const d = new Float32Array(an.fftSize); an.getFloatTimeDomainData(d); let s = 0; for (const v of d) s += v * v; return Math.sqrt(s / d.length); });
   }
   get position() { return this.playing ? audioCtx().currentTime - this.t0 : 0; }
   get duration() { return this.bufA ? this.bufA.duration : 0; }

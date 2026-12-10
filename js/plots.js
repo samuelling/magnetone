@@ -5,7 +5,7 @@ export function plot(canvas, { series, xlog = false, xlabel = '', ylabel = '', x
   const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
   canvas.width = W * dpr; canvas.height = H * dpr;
   const g = canvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const ink = css('--ink') || '#eee', dim = css('--dim') || '#888', grid = css('--grid') || '#333';
+  const ink = css('--plot-ink') || '#dfffe6', dim = css('--plot-dim') || '#5fae77', grid = css('--plot-grid') || '#123a22';
   const pts = series.flatMap(s => s.data.filter(p => p[1] !== null && isFinite(p[1])));
   if (!pts.length) return;
   const tx = v => (xlog ? Math.log10(v) : v);
@@ -14,7 +14,7 @@ export function plot(canvas, { series, xlog = false, xlabel = '', ylabel = '', x
   if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1; }
   const pad = { l: 46, r: 12, t: 12, b: 34 }, pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
   const X = v => pad.l + (tx(v) - tx(x0)) / (tx(x1) - tx(x0)) * pw, Y = v => pad.t + (1 - (v - y0) / (y1 - y0)) * ph;
-  g.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace'; g.lineWidth = 1;
+  g.font = '11px "Courier New", Courier, ui-monospace, monospace'; g.lineWidth = 1;
   // grid and ticks
   const yt = niceTicks(y0, y1, 6);
   g.strokeStyle = grid; g.fillStyle = dim; g.textAlign = 'right'; g.textBaseline = 'middle';
