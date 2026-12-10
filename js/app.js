@@ -58,16 +58,22 @@ function unlock() {
 }
 
 // ---------------------------------------------------------------- step 1: sound in
+const MAXLEN = 15 * 60;   // seconds of sound per recording
+const BLK = 1024;          // per-block peaks, so long sources stay quick to scan
+const mmss = t => { const m = Math.floor(t / 60), s = t - 60 * m; return m ? `${m}:${s.toFixed(1).padStart(4, '0')}` : `${s.toFixed(1)} s`; };
 function setSource(chs, name) {
   player.stop();
   state.src = chs; state.srcName = name; state.out = null; state.store = [];
-  const dur = chs[0].length / T.FS;
-  state.start = 0; state.len = Math.min(dur, 20);
-  $('#selStart').max = Math.max(0, dur - 0.5); $('#selStart').value = 0;
-  $('#selLen').max = Math.min(60, dur).toFixed(1); $('#selLen').value = state.len;
+  const n = chs[0].length, dur = n / T.FS, nb = Math.ceil(n / BLK);
+  state.blk = new Float32Array(nb);
+  for (const c of chs) for (let b = 0; b < nb; b++) { let m = state.blk[b]; const e = Math.min(n, (b + 1) * BLK); for (let i = b * BLK; i < e; i++) { const v = Math.abs(c[i]); if (v > m) m = v; } state.blk[b] = m; }
+  state.start = 0; state.len = Math.min(dur, MAXLEN);
+  const step = dur > 120 ? 1 : 0.5;
+  $('#selStart').max = Math.max(0, dur - step); $('#selStart').step = step / 5; $('#selStart').value = 0;
+  $('#selLen').max = Math.min(MAXLEN, dur).toFixed(1); $('#selLen').step = Math.min(step, dur / 4); $('#selLen').value = state.len;
   $('#selLen').min = Math.min(1, dur);
   $('#srcbox').hidden = false;
-  $('#srcinfo').textContent = `${name} · ${dur.toFixed(1)} s · ${chs.length === 1 ? 'mono' : 'stereo'}`;
+  $('#srcinfo').textContent = `${name} · ${mmss(dur)} · ${chs.length === 1 ? 'mono' : 'stereo'}` + (dur > MAXLEN ? ` · up to ${MAXLEN / 60} minutes at a time` : '');
   selChanged(); unlock();
 }
 function selection() {
@@ -75,10 +81,13 @@ function selection() {
   return state.src.map(c => c.slice(s, e));
 }
 function selChanged() {
-  state.start = +$('#selStart').value; state.len = +$('#selLen').value;
-  $('#selStartV').textContent = state.start.toFixed(1) + ' s'; $('#selLenV').textContent = state.len.toFixed(1) + ' s';
-  const sel = selection(); let pk = 0; for (const c of sel) for (const v of c) pk = Math.max(pk, Math.abs(v));
+  const dur = state.src[0].length / T.FS;
+  state.start = Math.min(+$('#selStart').value, Math.max(0, dur - 0.1)); state.len = Math.min(+$('#selLen').value, dur - state.start);
+  $('#selStartV').textContent = mmss(state.start); $('#selLenV').textContent = mmss(state.len);
+  const b0 = Math.floor(state.start * T.FS / BLK), b1 = Math.ceil((state.start + state.len) * T.FS / BLK);
+  let pk = 0; for (let b = b0; b < Math.min(b1, state.blk.length); b++) if (state.blk[b] > pk) pk = state.blk[b];
   state.clipPeak = pk;
+  $('#lenNote').textContent = state.len > 90 ? `${mmss(state.len)} is a long take: it records at a few seconds per minute of sound with many cores, slower on a phone; Draft detail is about 4× quicker.` : '';
   drawWave($('#srcwave'), state.src, state.start, state.len);
   updateMeter();
 }
@@ -114,17 +123,27 @@ $('#playSrc').onclick = () => {
   s.onended = () => { state.srcPlayer = null; $('#playSrc').textContent = '▶ Play this'; };
 };
 
+// the min/max per pixel column is computed once per signal and width, then reused for every redraw
+const waveCache = new WeakMap();
+function wavePeaks(chs, W) {
+  const c0 = waveCache.get(chs[0]);
+  if (c0 && c0.W === W) return c0;
+  const n = chs[0].length, lo = new Float32Array(W), hi = new Float32Array(W);
+  for (let i = 0; i < W; i++) {
+    const s = Math.floor(i * n / W), e = Math.max(s + 1, Math.floor((i + 1) * n / W));
+    let a = 0, b = 0;
+    for (const c of chs) for (let k = s; k < e; k++) { const v = c[k]; if (v < a) a = v; if (v > b) b = v; }
+    lo[i] = a; hi[i] = b;
+  }
+  const r = { W, lo, hi }; waveCache.set(chs[0], r); return r;
+}
 function drawWave(cv, chs, start = 0, len = null, color = '#6dff9e') {
   const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
-  cv.width = W * dpr; cv.height = H * dpr;
-  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const x = chs[0], n = x.length, step = Math.max(1, Math.floor(n / W));
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const n = chs[0].length, { lo, hi } = wavePeaks(chs, Math.max(1, Math.round(W)));
   g.fillStyle = color;
-  for (let i = 0; i < W; i++) {
-    let lo = 0, hi = 0; const s = Math.floor(i * n / W);
-    for (let k = s; k < Math.min(n, s + step); k++) { for (const c of chs) { const v = c[k]; if (v < lo) lo = v; if (v > hi) hi = v; } }
-    g.fillRect(i, H / 2 - hi * H / 2, 1, Math.max(1, (hi - lo) * H / 2));
-  }
+  for (let i = 0; i < lo.length; i++) g.fillRect(i, H / 2 - hi[i] * H / 2, 1, Math.max(1, (hi[i] - lo[i]) * H / 2));
   if (len !== null) {
     const dur = n / T.FS, a = start / dur * W, b = Math.min(1, (start + len) / dur) * W;
     g.fillStyle = 'rgba(2,12,6,.72)'; g.fillRect(0, 0, a, H); g.fillRect(b, 0, W - b, H);
@@ -228,7 +247,7 @@ $('#go').onclick = async () => {
   try {
     const out = await recordToTape(pool, sel, p, {
       onProgress: (f, t) => { $('#prog').style.width = (f * 100) + '%'; reels.pack = f; counter(f * total); if (f > 0.04) $('#eta').textContent = `${Math.round(f * 100)} % · about ${Math.max(1, Math.round(t / f - t))} s left`; },
-      onVis: (ch, pos, len, vis, L2) => { if (ch === 0) { state.store.push({ pos, len, vis }); stripe($('#stripe'), state.store, L2); } },
+      onVis: (ch, pos, len, vis, L2) => { if (ch === 0) { const st = { pos, len, vis }; state.store.push(st); stripe($('#stripe'), [st], L2, state.store.length === 1); state.stripeL = L2; } },
     });
     const orig = selection();
     const tape = out.length === 1 ? [out[0], out[0]] : out;
@@ -289,7 +308,8 @@ $('#dl').onclick = () => {
 function ltas(chs) {   // long-term average spectrum, dB
   const N = 4096, re = new Float64Array(N), im = new Float64Array(N), acc = new Float64Array(N / 2);
   const x = chs[0]; let frames = 0;
-  for (let s = 0; s + N <= x.length && frames < 400; s += N / 2, frames++) {
+  const hop = Math.max(N / 2, Math.floor((x.length - N) / 400));   // up to 400 frames spread over the whole take
+  for (let s = 0; s + N <= x.length && frames < 400; s += hop, frames++) {
     for (let i = 0; i < N; i++) { re[i] = 0.5 * (chs[0][s + i] + chs[chs.length - 1][s + i]) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)); im[i] = 0; }
     T.fft(re, im); for (let i = 0; i < N / 2; i++) acc[i] += re[i] * re[i] + im[i] * im[i];
   }
@@ -417,4 +437,4 @@ loadFormat(state.fmt);
 syncGuided();
 unlock();
 measureBiasCurve();
-window.addEventListener('resize', () => { if (state.src) drawWave($('#srcwave'), state.src, state.start, state.len); drawBiasCurve(); if (state.out) { drawWave($('#outwave'), state.out, 0, null, '#ffb347'); drawSpectra(); } });
+window.addEventListener('resize', () => { if (state.store.length) stripe($('#stripe'), state.store, state.stripeL, true); if (state.src) drawWave($('#srcwave'), state.src, state.start, state.len); drawBiasCurve(); if (state.out) { drawWave($('#outwave'), state.out, 0, null, '#ffb347'); drawSpectra(); } });

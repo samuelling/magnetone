@@ -53,19 +53,27 @@ function niceTicks(a, b, n) {
 function logTicks(a, b) { const out = []; for (let d = 10 ** Math.floor(Math.log10(a)); d <= b; d *= 10) for (const k of [1, 2, 5]) { const v = d * k; if (v >= a && v <= b) out.push(v); } return out; }
 function fmt(v, log) { if (log && v >= 1000) return (v / 1000) + 'k'; if (Math.abs(v) >= 100 || Number.isInteger(v)) return String(Math.round(v)); return String(+v.toFixed(2)); }
 
-// Magnetisation heat strip: columns along the tape, rows through the coating (surface on top)
-export function stripe(canvas, store, L) {
+// Magnetisation heat strip: columns along the tape, rows through the coating (surface on top).
+// Draws only the pieces it is given (each recorded chunk as it arrives); clear = start over.
+export function stripe(canvas, pieces, L, clear = false) {
   const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
-  if (canvas.width !== W * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
-  const g = canvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = css('--tape') || '#3a2418'; g.fillRect(0, 0, W, H);
-  const rows = L, rh = H / rows;
-  for (const s of store) {
-    const x0 = s.pos * W, w = Math.max(1, s.len * W), cols = s.vis.length / L, cw = w / cols;
-    for (let c = 0; c < cols; c++) for (let l = 0; l < L; l++) {
-      const v = Math.max(-1, Math.min(1, s.vis[c * L + l] * 2.2));
-      g.fillStyle = v >= 0 ? `rgba(232,110,60,${v})` : `rgba(90,170,230,${-v})`;
-      g.fillRect(x0 + c * cw, l * rh, cw + 0.6, rh + 0.6);
+  const g = canvas.getContext('2d');
+  if (clear || canvas.width !== Math.round(W * dpr)) {
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = css('--tape') || '#3a2418'; g.fillRect(0, 0, W, H);
+  }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const rh = H / L;
+  for (const s of pieces) {
+    const x0 = s.pos * W, w = Math.max(0.5, s.len * W), have = s.vis.length / L;
+    const cols = Math.max(1, Math.min(have, Math.round(w * dpr))), cw = w / cols;   // no more columns than pixels
+    for (let c = 0; c < cols; c++) {
+      const src = Math.floor(c * have / cols);
+      for (let l = 0; l < L; l++) {
+        const v = Math.max(-1, Math.min(1, s.vis[src * L + l] * 2.2));
+        g.fillStyle = v >= 0 ? `rgba(232,110,60,${v})` : `rgba(90,170,230,${-v})`;
+        g.fillRect(x0 + c * cw, l * rh, cw + 0.6, rh + 0.6);
+      }
     }
   }
 }
