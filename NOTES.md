@@ -52,9 +52,9 @@
 - Flaws during recording: the flaws on the tape when a take is made, plus dust passing the head during that take, lift the
   tape off the record head. The tape rides up over a flaw and settles back (a half-sine lift across it), and at each cell the
   record field is recomputed at that greater distance: Karlqvist again, every layer d further from the gap, with its own
-  astroid tables (cached per worker, spacing quantised in 1.4× steps). Because the bias weakens and spreads along with the
-  signal, a 1 µm flaw costs only about 2–3 dB at low frequencies and about 1 dB at 8 kHz on cassette: the spot is effectively
-  under-biased, which brightens it. Spacing at the record head is far gentler than at the playback head, where the same flaw
+  astroid tables (cached per worker at spacings 1.4× apart, interpolated in log spacing: within 0.1 dB of 1.03× steps).
+  Because the bias weakens and spreads along with the signal, a 1 µm flaw costs about 3.7 dB at 500 Hz, 2.8 dB at 2 kHz and
+  about 2 dB at 5–8 kHz on cassette: the spot is effectively under-biased, which brightens it relative to the lows. Spacing at the record head is far gentler than at the playback head, where the same flaw
   is a full e^(−k·d) dropout. (An earlier version scaled the field by its strength at the gap centre and overstated the loss
   as about 7 dB.)
 - Generations: dub the tape's output onto a fresh tape; A/B still compares with the first sound.

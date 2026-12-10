@@ -260,15 +260,18 @@ export function fieldTableAt(p, m, d) {
   for (let lb = 0; lb < LB; lb++) { let mx = -Infinity; for (let gi = G - 1; gi >= 0; gi--) { const o = lb * G + gi; mx = Math.max(mx, lnS[o], gi + 1 < G ? lnS[o + 1] : -Infinity); lnSmax[o] = mx; } }
   return { lnS, lnSmax, SG };
 }
-// cached by spacing, quantised in steps of 1.4× from 0.05 µm (a few tables per worker: flaws are rare)
-function flawTable(p, m, d) {
-  const q = Math.max(0, Math.round(Math.log(d / 0.05e-6) / Math.log(1.4)));
+// cached at spacings 1.4× apart from 0.05 µm; a cell's field is interpolated (in log spacing) between the two around it
+function flawLevel(p, m, q) {
   const cache = m.flawCache || (m.flawCache = new Map());
   let t = cache.get(q);
   if (t) { cache.delete(q); cache.set(q, t); return t; }
   t = fieldTableAt(p, m, 0.05e-6 * 1.4 ** q);
   cache.set(q, t); if (cache.size > 12) cache.delete(cache.keys().next().value);
   return t;
+}
+function flawTables(p, m, d) {
+  const u = Math.max(0, Math.log(d / 0.05e-6) / Math.log(1.4)), q = Math.floor(u);
+  return { a: flawLevel(p, m, q), b: flawLevel(p, m, q + 1), w: u - q };
 }
 
 // ---------------------------------------------------------------- recording
@@ -694,16 +697,18 @@ export function recordTape(m, p, passes, j0, count, tapeSeed = 1) {
         // these particles see the head's field as it is at that greater distance
         let dj = 0;
         if (ps.drops) for (const dr of ps.drops) if (j >= dr.c0 && j < dr.c1) dj = Math.max(dj, dr.d * Math.sin(Math.PI * (j - dr.c0 + 0.5) / (dr.c1 - dr.c0)));
-        const ft = dj > 0.02e-6 ? flawTable(p, m, dj) : null;
-        const tS = ft ? ft.lnS : lnS, tSmax = ft ? ft.lnSmax : lnSmax, tSG = ft ? ft.SG : SG;
+        const ft = dj > 0.02e-6 ? flawTables(p, m, dj) : null;
+        const tA = ft ? ft.a.lnS : lnS, tB = ft ? ft.b.lnS : lnS, wq = ft ? ft.w : 0;
+        const mA = ft ? ft.a.lnSmax : lnSmax, mB2 = ft ? ft.b.lnSmax : lnSmax, tSG = ft ? (wq < 0.5 ? ft.a.SG : ft.b.SG) : SG;
         for (let lb = 0; lb < LB; lb++) {
           if (done[lb]) continue;
           const row = lb * G, w = wt[lb];
           let r = rmax[lb], F0 = Fp[lb], m0 = mm[lb];
           for (let s = M - 1; s >= 0; s--) {
-            const o = row + gix[s], l0 = tS[o], gf = gfx[s];
-            const lnr = lnI[s] + l0 + gf * (tS[o + 1] - l0);
-            if (lnr <= r) { if (lnIpre[s] + tSmax[o] <= r) break; continue; }
+            const o = row + gix[s], gf = gfx[s];
+            const l0 = tA[o] + wq * (tB[o] - tA[o]), l1 = tA[o + 1] + wq * (tB[o + 1] - tA[o + 1]);
+            const lnr = lnI[s] + l0 + gf * (l1 - l0);
+            if (lnr <= r) { if (lnIpre[s] + Math.max(mA[o], mB2[o]) <= r) break; continue; }
             const Fi = Fz(lnr);
             m0 += w * sgI[s] * tSG[o + (gf < 0.5 ? 0 : 1)] * (Fi - F0);
             F0 = Fi; r = lnr;
