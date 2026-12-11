@@ -65,7 +65,7 @@ export class Tape {
   // the tape's full read-out (flux, before playback electronics), re-rendered from its whole history
   async render(pool, sim, { onProgress, onVis } = {}) {
     const p = { ...this.p, layers: sim.layers, bins: sim.bins, noise: sim.noise ?? true, jitter: true, eraseLevel: this.p.eraseLevel };
-    const m = T.buildModel(p), zoneCells = Math.ceil(m.zone / p.V * T.FS) + 4, n = this.cells;
+    const m = T.buildModel(p), zoneCells = Math.ceil(m.zone / p.V * T.FS) + 4 + (m.deepMargin || 0), n = this.cells;
     const outs = Array.from({ length: this.tracks }, () => new Float32Array(n));
     const jobs = [];
     this.passes.forEach((passes, t) => {

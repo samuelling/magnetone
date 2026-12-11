@@ -35,7 +35,7 @@ export function plot(canvas, { series, xlog = false, xlabel = '', ylabel = '', x
   for (const s of series) {
     g.strokeStyle = s.color; g.lineWidth = s.width || 2; g.beginPath(); let pen = false;
     for (const [x, y] of s.data) { if (y === null || !isFinite(y) || x < x0 || x > x1) { pen = false; continue; } const yy = Math.max(pad.t - 4, Math.min(H - pad.b + 4, Y(y))); pen ? g.lineTo(X(x), yy) : g.moveTo(X(x), yy); pen = true; }
-    g.stroke();
+    if (s.line !== false) g.stroke();
     if (s.dot) for (const [x, y] of s.data) { g.fillStyle = s.color; g.beginPath(); g.arc(X(x), Y(y), 2.5, 0, 7); g.fill(); }
   }
   g.restore();

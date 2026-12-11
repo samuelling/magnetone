@@ -111,3 +111,5 @@ reach each particle sets it, so a running maximum of the reach and the switching
 - `datalife.mjs`: a saved picture through magnets, shelf and wear.
 - `basictest.mjs`: the tape computer's BASIC, headless (typing, running, printing, errors).
 - `pulsetape.mjs`: the hangman program as 500-baud pulses through a particle cassette, read back at each volume setting.
+- `deeptest.mjs`: the deep model (3-D axes, interacting particles, the coating's own field): limits, convergence, LLG against the astroid, thermal LLG against Néel–Brown, discrete particles against the population formula.
+- `calibrate_deep.mjs`: the deep model's alignment per format (writes `align_deep_<format>.json`, collected into `js/align-deep.js`).

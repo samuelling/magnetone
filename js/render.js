@@ -84,5 +84,5 @@ export async function recordToTape(pool, channels, p, { onProgress, onVis } = {}
 export function estimateSeconds(p, seconds, channels, workers) {
   const m = T.buildModel({ ...p, layers: 1, bins: 1 });
   const perCellOps = m.M * p.layers * p.bins * (p.biasPair === false ? 1 : 2);
-  return seconds * T.FS * channels * perCellOps * 5e-9 / Math.max(1, workers);
+  return seconds * T.FS * channels * perCellOps * 5e-9 * (p.depth === 'deep' ? 25 * (p.azBins || 2) : 1) / Math.max(1, workers);
 }

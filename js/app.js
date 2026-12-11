@@ -550,7 +550,11 @@ const SCHEMA = [
     ['betaSig', 'Energy barrier spread σ (log)', '', 1, 0.05, 1, 0.01], ['printK', 'Print-through coupling', '', 1, 0, 5, 0.01],
   ]],
   ['Simulation', [
+    ['depth', 'Particle model', 'select'],
     ['layers', 'Layers through the coating', '', 1, 1, 24, 1], ['bins', 'Easy-axis angle bins', '', 1, 1, 24, 1],
+    ['azBins', 'Easy-axis azimuth bins (3-D)', '', 1, 1, 8, 1, p => p.depth === 'deep'], ['sigInt', 'Neighbours’ field spread (× median switching field)', '', 1, 0, 0.6, 0.01, p => p.depth === 'deep'],
+    ['selfField', 'Coating’s own field (× physical)', '', 1, 0, 1.5, 0.05, p => p.depth === 'deep'], ['headImage', 'Head’s mirror of that field', '', 1, 0, 1, 0.05, p => p.depth === 'deep'],
+    ['demagIters', 'Self-consistency steps', '', 1, 0, 6, 1, p => p.depth === 'deep'],
     ['biasPair', 'Bias-phase pair (cancel residual bias)', 'check'], ['jitter', 'Random position within each cell', 'check'], ['noise', 'Particle noise', 'check'], ['seed', 'Random seed', '', 1, 1, 9999, 1],
   ]],
 ];
@@ -566,9 +570,10 @@ function buildParams() {
       if (show && !show(p)) continue;
       const row = document.createElement('div'); row.className = 'prm';
       if (unit === 'select') {
-        const opts = k === 'particle' ? Object.entries(T.PARTICLES).map(([id, P]) => [id, P.name]) : [['record', 'record side (a real deck)'], ['playback', 'playback side (the prototype)']];
+        const opts = k === 'particle' ? Object.entries(T.PARTICLES).map(([id, P]) => [id, P.name]) : k === 'depth' ? [['fast', 'Fast: independent particles'], ['deep', 'Deep: 3-D, interacting (much slower)']] : [['record', 'record side (a real deck)'], ['playback', 'playback side (the prototype)']];
         row.innerHTML = `<label>${label}</label><select>${opts.map(([v, n]) => `<option value="${v}" ${v === getK(p, k) ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
         row.querySelector('select').onchange = e => {
+          if (k === 'depth') { setDepth(e.target.value); return; }
           if (k === 'particle') { const P = T.PARTICLES[e.target.value]; Object.assign(state.p, { particle: e.target.value, hkMed: P.hk, sigHk: P.sigHk, sigTh: P.sigTh, mr: P.mr, pLen: P.len, pDiam: P.diam, packing: P.packing }); buildParams(); }
           else state.p[k] = e.target.value;
           changed();
@@ -593,6 +598,16 @@ function buildParams() {
       box.appendChild(row);
     }
   }
+}
+// switching the particle model: each has its own alignment, and a tape is one or the other
+function setDepth(depth) {
+  const q = T.defaultParams(state.fmt, { depth }), lv = state.p.levelDb;
+  Object.assign(state.p, { depth, bias: q.bias, trimDb: q.trimDb, trimF: q.trimF, drive: q.drive, outGain: q.outGain, Ms: q.Ms, levelDb: lv });
+  if (depth === 'deep') { state.p.layers = Math.min(state.p.layers, 6); state.p.bins = Math.min(state.p.bins, 4); }
+  state.aligned = { bias: q.bias, trimDb: q.trimDb, trimF: q.trimF, drive: q.drive, outGain: q.outGain }; state.biasDb = 0; state.biasCurve = null; state.userGain = false;
+  if (state.tape) { state.tape = null; updateTapePanel(); unlock(); }
+  buildParams();
+  $('#wsNote').textContent = depth === 'deep' ? 'Deep model: easy axes in 3-D, particles in their neighbours’ fields, and the coating’s own field while recording. About 50 times slower: record short takes. The next recording starts a blank tape.' : 'Fast model. The next recording starts a blank tape.';
 }
 let calTimer = null;
 function changed(k) {
@@ -624,15 +639,23 @@ const MEAS = {
   levels: r => plot($('#p_levels'), { series: [{ name: 'output re input (dB)', data: r.pts.map(v => [v[0], v[1] - v[0]]), color: col.a }, { name: 'THD (%)', data: r.pts.map(v => [v[0], v[2]]), color: col.b }, { name: '3rd harmonic (%)', data: r.pts.map(v => [v[0], 100 * (v[3][2] || 0)]), color: col.d, width: 1 }],
     xlabel: 'input re MOL (dB)', ylabel: 'dB  /  %', ymin: -12, ymax: 20, marks: [{ x: r.molDb, label: `MOL ${r.molDb >= 0 ? '+' : ''}${r.molDb.toFixed(1)} dB` }] }),
   noise: r => plot($('#p_noise'), { series: [{ name: 'noise spectrum (dB/Hz)', data: r.spec, color: col.a }], xlog: true, xlabel: 'Hz', ylabel: 'dB', note: `S/N re MOL ${r.snr.toFixed(1)} dB · ${r.snrA.toFixed(1)} dB(A) · ${(r.perCell).toExponential(1)} particles per cell`, xticks: [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000] }),
+  depthCompare: r => plot($('#p_depthCompare'), { series: [{ name: 'fast, −20 dB', data: r.fast.small, color: col.a }, { name: 'deep, −20 dB', data: r.deep.small, color: col.b }, { name: 'fast at MOL', data: r.fast.mol, color: col.a, width: 1 }, { name: 'deep at MOL', data: r.deep.mol, color: col.b, width: 1 }],
+    xlog: true, xlabel: 'Hz', ylabel: 'dB re 1 kHz', ymin: -30, ymax: 8, xticks: [100, 200, 500, 1000, 2000, 5000, 10000], note: `THD at MOL ${(r.fast.thd * 100).toFixed(1)} / ${(r.deep.thd * 100).toFixed(1)} %` }),
+  spinRule: r => plot($('#p_spinRule'), { series: [{ name: 'engine’s rule (astroid)', data: r.line, color: col.c }, { name: 'LLG, slow field', data: r.slow, color: col.b, dot: true, line: false }, { name: `LLG, ${r.unitNs.toFixed(2)} ns rise`, data: r.fast, color: col.d, dot: true, line: false }],
+    xlabel: 'angle between the field and the particle’s axis (°)', ylabel: 'switching field (× anisotropy field)', ymin: 0.3, ymax: 1.1 }),
+  spinTime: r => plot($('#p_spinTime'), { series: [{ name: `Néel–Brown, barrier KV/kT = ${r.beta}`, data: r.curve, color: col.c }, { name: 'LLG with a thermal field', data: r.pts, color: col.b, dot: true, line: false }],
+    xlabel: 'how long the field lasts (log₁₀ seconds)', ylabel: 'switching field (× anisotropy field)', ymin: 0, ymax: 0.7, marks: r.marks.map(([x, label]) => ({ x, label })) }),
+  particleCheck: r => plot($('#p_particleCheck'), { series: [{ name: 'formula', data: r.model, color: col.c }, { name: 'no neighbours', data: r.alone, color: col.e, width: 1 }, { name: `${r.N} particles`, data: r.mc, color: col.b, dot: true, line: false }, { name: 'vector neighbours', data: r.vector, color: col.a, dot: true, line: false }, { name: 'with heat', data: r.thermal, color: col.d, dot: true, line: false }],
+    xlabel: 'steady field along the tape (× median switching field)', ylabel: 'magnetisation left', ymin: -1, ymax: 1, note: `${r.depthUm.toFixed(1)} µm deep` }),
   depth: r => plot($('#p_depth'), { series: [{ name: '1 kHz', data: r[1000], color: col.a, dot: true }, { name: '10 kHz', data: r[10000], color: col.b, dot: true }], xlabel: 'depth below the head (µm)', ylabel: 'recorded magnetisation', ymin: 0 }),
 };
 async function measure(what) {
-  const btn = $(`[data-m="${what}"]`); btn.disabled = true; btn.textContent = 'Measuring…';
+  const btn = $(`[data-m="${what}"]`), label = btn.textContent; btn.disabled = true; btn.textContent = 'Working…';
   try { MEAS[what](await pool.measure(what, wsParams())); } catch (e) { $('#wsNote').textContent = e.message; }
-  btn.disabled = false; btn.textContent = 'Measure';
+  btn.disabled = false; btn.textContent = label;
 }
 $$('[data-m]').forEach(b => b.onclick = () => measure(b.dataset.m));
-$('#measureAll').onclick = () => Object.keys(MEAS).forEach(measure);
+$('#measureAll').onclick = () => ['biasCurve', 'response', 'levels', 'noise', 'depth'].forEach(measure);
 
 // ---------------------------------------------------------------- start
 buildFormats();

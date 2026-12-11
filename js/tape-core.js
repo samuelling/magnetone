@@ -16,17 +16,18 @@
 // (gap, spacing and depth loss), finite head length (head bump), azimuth, then the playback equaliser.
 
 import { ALIGNMENT } from './align.js';
+import { ALIGNMENT_DEEP } from './align-deep.js';
 export const FS = 48000;
 
 // ---------------------------------------------------------------- particle types
 // hk: median switching field relative to ferric oxide; mr: remanence relative to ferric oxide;
 // len/diam: particle size in µm; packing: volume fraction of the coating that is particle.
 export const PARTICLES = {
-  ferric: { name: 'γ-Fe₂O₃ ferric oxide', short: 'ferric', hk: 1.0, sigHk: 0.30, sigTh: 20, mr: 1.0, len: 0.30, diam: 0.05, packing: 0.35 },
-  ferricFine: { name: 'Fine-grain ferric oxide (cassette)', short: 'fine ferric', hk: 1.05, sigHk: 0.28, sigTh: 18, mr: 1.0, len: 0.22, diam: 0.032, packing: 0.40 },
-  ferricHO: { name: 'High-output ferric oxide', short: 'high-output ferric', hk: 1.12, sigHk: 0.26, sigTh: 17, mr: 1.25, len: 0.25, diam: 0.04, packing: 0.40 },
-  chrome: { name: 'CrO₂ chromium dioxide', short: 'chrome', hk: 1.6, sigHk: 0.22, sigTh: 15, mr: 1.15, len: 0.30, diam: 0.035, packing: 0.40 },
-  metal: { name: 'Metal particle (iron alloy)', short: 'metal', hk: 3.0, sigHk: 0.25, sigTh: 15, mr: 2.3, len: 0.18, diam: 0.025, packing: 0.40 },
+  ferric: { name: 'γ-Fe₂O₃ ferric oxide', short: 'ferric', hk: 1.0, sigHk: 0.30, sigTh: 20, mr: 1.0, len: 0.30, diam: 0.05, packing: 0.35, Ms: 390 },
+  ferricFine: { name: 'Fine-grain ferric oxide (cassette)', short: 'fine ferric', hk: 1.05, sigHk: 0.28, sigTh: 18, mr: 1.0, len: 0.22, diam: 0.032, packing: 0.40, Ms: 390 },
+  ferricHO: { name: 'High-output ferric oxide', short: 'high-output ferric', hk: 1.12, sigHk: 0.26, sigTh: 17, mr: 1.25, len: 0.25, diam: 0.04, packing: 0.40, Ms: 400 },
+  chrome: { name: 'CrO₂ chromium dioxide', short: 'chrome', hk: 1.6, sigHk: 0.22, sigTh: 15, mr: 1.15, len: 0.30, diam: 0.035, packing: 0.40, Ms: 384 },
+  metal: { name: 'Metal particle (iron alloy)', short: 'metal', hk: 3.0, sigHk: 0.25, sigTh: 15, mr: 2.3, len: 0.18, diam: 0.025, packing: 0.40, Ms: 1000 },
 };
 
 // ---------------------------------------------------------------- formats (generic; no machine names)
@@ -110,7 +111,10 @@ export function defaultParams(fmt, over = {}) {
     format: fmt.id, particle: over.particle || fmt.particle,
     V: fmt.V, track: fmt.track, thick: fmt.thick, gRec: fmt.gRec, dRec: fmt.dRec, gPb: fmt.gPb, dPb: fmt.dPb,
     headLen: fmt.headLen, lowCut: fmt.lowCut || 40, fBias: fmt.fBias, zone: fmt.zone || 0,
-    hkMed: P.hk, sigHk: P.sigHk, sigTh: P.sigTh, mr: P.mr, pLen: P.len, pDiam: P.diam, packing: P.packing,
+    hkMed: P.hk, sigHk: P.sigHk, sigTh: P.sigTh, mr: P.mr, pLen: P.len, pDiam: P.diam, packing: P.packing, Ms: P.Ms,
+    // depth of the particle model: 'fast' (independent particles, tilts in one plane) or 'deep' (3-D easy axes, and the
+    // recorded magnetisation's own field acting back on the particles while recording and at rest)
+    depth: 'fast', azBins: 2, sigInt: 0.2, headImage: 0.9, selfField: 1, demagIters: 3,
     clump: 2, modNoise: 3, eqMode: fmt.eqMode || 'record', layers: 8, bins: 8,
     emph: { ...fmt.emph }, maxEqDb: fmt.maxEqDb, azimuthMin: 0, wrms: fmt.wrms, agc: !!fmt.agc, super8Flutter: !!fmt.super8Flutter,
     bias: 3.0, drive: 0.25, trimDb: 0, trimF: 12000, levelDb: 0, jitter: true, noise: true, transport: true, biasPair: true,
@@ -119,7 +123,7 @@ export function defaultParams(fmt, over = {}) {
     gErase: fmt.gErase || 20e-6, eraseLevel: 8, base: fmt.base || 25e-6, hubR: fmt.hubR || 0.03, reelR: fmt.reelR || 0.08,
     defectsPerM: fmt.defectsPerM ?? 0.1, dustPerM: fmt.defectsPerM ?? 0.1, betaMed: 70, betaSig: 0.45, printK: 0.95,
   };
-  const al = ALIGNMENT[fmt.id];
+  const al = (over.depth === 'deep' ? ALIGNMENT_DEEP : ALIGNMENT)[fmt.id];
   if (al && !over.particle) Object.assign(p, { bias: al.bias, trimDb: al.trimDb, trimF: al.trimF, drive: al.drive, outGain: al.outGain });
   p.outGain = p.outGain || 1;
   return Object.assign(p, over);
@@ -207,6 +211,7 @@ export function karlqvist(x, y, g) {
 
 // ---------------------------------------------------------------- the model's fixed tables
 export function buildModel(p) {
+  if (p.depth === 'deep') return buildDeepModel(p);
   const L = p.layers | 0, B = p.bins | 0, LB = L * B, DX = p.V / FS;
   const ys = new Float64Array(L), th = new Float64Array(B), cosb = new Float64Array(B), sinb = new Float64Array(B);
   for (let l = 0; l < L; l++) ys[l] = p.dRec + (l + 0.5) / L * p.thick;
@@ -247,14 +252,129 @@ export function buildModel(p) {
   const vol = Math.PI / 4 * (p.pDiam * 1e-6) ** 2 * (p.pLen * 1e-6);
   const perCellLayer = p.packing / vol * p.track * DX * p.thick / L;
   const nStrat = perCellLayer / B;
-  return { L, B, LB, DX, ys, th, cosb, sinb, step, zone, M, G, xmin, dxg, lnS, lnSmax, SG, nStrat, perCell: perCellLayer * L,
+  return { L, B, LB, DX, ys, th, cosb, sinb, ex: cosb, ey: sinb, ez: new Float64Array(B), step, zone, M, G, xmin, dxg, lnS, lnSmax, SG, nStrat, perCell: perCellLayer * L,
     Ftab, FZ, FN, lnHk: Math.log(p.hkMed), sigHk: p.sigHk, lnRerase,
     gpb: layerResponse(p, { L, ys }, 1000).reduce((a, v) => a + v, 0) };
+}
+
+
+// ---------------------------------------------------------------- the deep model
+// Easy axes in three dimensions: a polar tilt from the tape's length (Rayleigh, from the in-plane and out-of-plane tilt
+// spreads) and an azimuth around it. A Stoner–Wohlfarth particle's astroid is symmetric about its easy axis, so the field
+// (in the x–y plane of a wide track) acts through its component along the axis and the rest of its length.
+// The magnetisation's own field: the coating is a grid of cells × layers, each uniformly magnetised (Mx, My); its field at
+// every cell centre comes from the charges on the rectangles' edges (exact in 2-D, the track being far wider than the
+// coating is thick). While a cell is recorded, the head's soft poles mirror those charges (an image of opposite sign, scaled
+// by headImage); at rest there is no head.
+const TWO_PI = 2 * Math.PI;
+function segField(px, py, ax, ay, bx, by) {
+  const Lx = bx - ax, Ly = by - ay, len = Math.hypot(Lx, Ly), tx = Lx / len, ty = Ly / len, nx = -ty, ny = tx;
+  const rx = px - ax, ry = py - ay, u0 = rx * tx + ry * ty, v = rx * nx + ry * ny;
+  const Fu = 0.5 * Math.log((u0 * u0 + v * v) / ((u0 - len) ** 2 + v * v));
+  const Fv = Math.abs(v) < 1e-18 ? 0 : Math.atan(u0 / v) - Math.atan((u0 - len) / v);
+  return [(Fu * tx + Fv * nx) / TWO_PI, (Fu * ty + Fv * ny) / TWO_PI];
+}
+// field at (px, py) of the rectangle [x0,x1]×[y0,y1] uniformly magnetised (mx, my): its edge charges are M·n
+export function rectField(px, py, x0, x1, y0, y1, mx, my) {
+  let hx = 0, hy = 0;
+  const add = (sig, ax, ay, bx, by) => { if (!sig) return; const [a, b] = segField(px, py, ax, ay, bx, by); hx += sig * a; hy += sig * b; };
+  add(mx, x1, y0, x1, y1); add(-mx, x0, y0, x0, y1); add(my, x0, y1, x1, y1); add(-my, x0, y0, x1, y0);
+  return [hx, hy];
+}
+function astroidS(along, h2) {
+  const perp2 = Math.max(0, h2 - along * along), x = Math.cbrt(along * along) + Math.cbrt(perp2);
+  return x * Math.sqrt(x);
+}
+// Each particle also sits in the steady field of its near neighbours, h′ (random, along its axis: Preisach's interaction
+// field, normal with spread sigInt × the median switching field). A step whose reach is S along the particle's + direction
+// sets it + if S ≥ hk − h′; along − it sets it − if S ≥ hk + h′. Walking the steps from the newest back, with A the largest +
+// reach so far and B the largest − reach, the particles still unset are those with hk − h′ > A and hk + h′ > B. Their share
+// U(A, B) is tabulated here for the log-normal hk and normal h′ (on the mean of A and B in log units, and their difference in
+// units of the spread), so a population with interactions is still walked exactly, as one stratum. It is what makes the
+// response to a steady field finite (the anhysteretic susceptibility).
+const UT_CACHE = new Map();
+function interactionTable(p) {
+  const sP = Math.max(1e-4, (p.sigInt ?? 0.15) * p.hkMed), key = `${p.hkMed}|${p.sigHk}|${sP}`;
+  if (UT_CACHE.has(key)) return UT_CACHE.get(key);
+  const NZ = 128, ND = 96, ZM = 8, DM = 8, lnMed = Math.log(p.hkMed), sg = p.sigHk, tab = new Float32Array((NZ + 1) * (ND + 1));
+  const cdf = hk => (hk <= 0 ? 0 : normCdf((Math.log(hk) - lnMed) / sg)), TM = 9, NT = 90, dt = TM / NT;
+  for (let iz = 0; iz <= NZ; iz++) {
+    const s0 = Math.exp(lnMed + sg * (-ZM + 2 * ZM * iz / NZ));
+    const c = new Float64Array(NT + 1); for (let k = 0; k <= NT; k++) c[k] = cdf(s0 + k * dt * sP);
+    for (let id = 0; id <= ND; id++) {
+      const d = -DM + 2 * DM * id / ND; let u = 1 - c[NT];
+      for (let k = 0; k < NT; k++) { const t = (k + 0.5) * dt, w = normCdf(t - d / 2) - normCdf(-t - d / 2); if (w > 0) u += (c[k + 1] - c[k]) * w; }
+      tab[iz * (ND + 1) + id] = u;
+    }
+  }
+  const T2 = { tab, NZ, ND, ZM, DM, lnMed, sg, sP };
+  UT_CACHE.set(key, T2); if (UT_CACHE.size > 8) UT_CACHE.delete(UT_CACHE.keys().next().value);
+  return T2;
+}
+function unsetShare(T2, A, B) {
+  const { tab, NZ, ND, ZM, DM, lnMed, sg, sP } = T2;
+  let d = (A - B) / sP, s0 = 0.5 * (A + B);
+  if (d > DM) { s0 = A - 0.5 * DM * sP; d = DM; } else if (d < -DM) { s0 = B - 0.5 * DM * sP; d = -DM; }
+  let z = s0 > 0 ? (Math.log(s0) - lnMed) / sg : -ZM;
+  if (z >= ZM) return 0;
+  if (z < -ZM) z = -ZM;
+  const fz = (z + ZM) * NZ / (2 * ZM), iz = Math.min(NZ - 1, fz | 0), az = fz - iz, fd = (d + DM) * ND / (2 * DM), id = Math.min(ND - 1, fd | 0), ad = fd - id, o = iz * (ND + 1) + id;
+  return (tab[o] * (1 - ad) + tab[o + 1] * ad) * (1 - az) + (tab[o + ND + 1] * (1 - ad) + tab[o + ND + 2] * ad) * az;
+}
+function buildDeepModel(p) {
+  const L = p.layers | 0, BT = p.bins | 0, BP = Math.max(1, p.azBins | 0), B = BT * BP, LB = L * B, DX = p.V / FS, dy = p.thick / L;
+  const ys = new Float64Array(L); for (let l = 0; l < L; l++) ys[l] = p.dRec + (l + 0.5) * dy;
+  const ex = new Float64Array(B), ey = new Float64Array(B), ez = new Float64Array(B), sig = p.sigTh * Math.PI / 180;
+  for (let bt = 0; bt < BT; bt++) {
+    const th = sig * Math.sqrt(-2 * Math.log(1 - (bt + 0.5) / BT));
+    for (let bp = 0; bp < BP; bp++) { const ph = (bp + 0.5) / BP * Math.PI, b = bt * BP + bp; ex[b] = Math.cos(th); ey[b] = Math.sin(th) * Math.cos(ph); ez[b] = Math.sin(th) * Math.sin(ph); }
+  }
+  const step = 0.5 / p.fBias, zone = p.zone || Math.max(12e-6, 2.5 * (p.gRec / 2 + p.dRec + p.thick));
+  const M = Math.ceil(2 * zone / p.V / step) + 1;
+  const G = 4096, xmin = -zone - 3 * p.V * step, xmax = zone + 3 * p.V * step, dxg = (xmax - xmin) / (G - 1);
+  const tab = headTables(p, { L, ys, G, xmin, dxg }, 0);
+  const FZ = 8, FN = 4096, Ftab = new Float64Array(FN + 2);
+  for (let i = 0; i <= FN + 1; i++) Ftab[i] = normCdf(-FZ + 2 * FZ * i / FN);
+  const lnRerase = new Float64Array(LB), ge = p.gErase || 20e-6;
+  for (let l = 0; l < L; l++) for (let b = 0; b < B; b++) {
+    let mx = 0;
+    for (let i = 0; i <= 600; i++) { const [hx, hy] = karlqvist(-2 * ge + 4 * ge * i / 600, ys[l], ge); mx = Math.max(mx, astroidS(hx * ex[b] + hy * ey[b], hx * hx + hy * hy)); }
+    lnRerase[l * B + b] = Math.log((p.eraseLevel || 8) * mx);
+  }
+  // the coating's own field: kernels from a neighbour cell (offset d) and layer to a cell centre, per unit magnetisation
+  const D = Math.min(64, Math.ceil(8 * p.thick / DX) + 1), W = 2 * D + 1;
+  const KF = new Float64Array(L * L * W * 4), KI = new Float64Array(L * L * W * 4), eta = p.headImage ?? 0.9;
+  for (let l = 0; l < L; l++) for (let l2 = 0; l2 < L; l2++) for (let d = -D; d <= D; d++) {
+    // the outermost cells stand for all the tape beyond them (so a uniform magnetisation makes exactly no field along the tape)
+    const far = 1e5 * p.thick, x0 = d === -D ? -far : d * DX - DX / 2, x1 = d === D ? far : d * DX + DX / 2, y0 = ys[l2] - dy / 2, y1 = ys[l2] + dy / 2, o = ((l * L + l2) * W + d + D) * 4;
+    const a = rectField(0, ys[l], x0, x1, y0, y1, 1, 0), b = rectField(0, ys[l], x0, x1, y0, y1, 0, 1);
+    const ai = rectField(0, ys[l], x0, x1, -y1, -y0, -1, 0), bi = rectField(0, ys[l], x0, x1, -y1, -y0, 0, 1);
+    KF[o] = a[0]; KF[o + 1] = a[1]; KF[o + 2] = b[0]; KF[o + 3] = b[1];
+    KI[o] = a[0] + eta * ai[0]; KI[o + 1] = a[1] + eta * ai[1]; KI[o + 2] = b[0] + eta * bi[0]; KI[o + 3] = b[1] + eta * bi[1];
+  }
+  const u = (p.selfField ?? 1) * p.packing * (p.Ms || 390) / 40;   // the coating's saturation magnetisation in switching-field units (40 kA/m)
+  const vol = Math.PI / 4 * (p.pDiam * 1e-6) ** 2 * (p.pLen * 1e-6);
+  const perCellLayer = p.packing / vol * p.track * DX * p.thick / L;
+  const iters = Math.max(0, p.demagIters ?? 1);
+  return { deep: true, L, L2: 2 * L, BT, BP, B, LB, DX, dy, ys, ex, ey, ez, cosb: ex, sinb: ey, UT: interactionTable(p), step, zone, M, G, xmin, dxg,
+    HX: tab.HX, HY: tab.HY, HN: tab.HN, nStrat: perCellLayer / B, perCell: perCellLayer * L, Ftab, FZ, FN,
+    lnHk: Math.log(p.hkMed), sigHk: p.sigHk, lnRerase, D, W, KF, KI, u, iters, deepMargin: D * 3, zw: Math.max(0.5, p.sigHk * (p.gRec / 2 + p.dRec + p.thick / 2) / DX),
+    gpb: layerResponse(p, { L, ys }, 1000).reduce((a, v) => a + v, 0) };
+}
+// the record head's field on the grid (x along the tape, each layer), d further from the gap; HN: suffix maximum of its size
+function headTables(p, m, d) {
+  const { L, ys, G, xmin, dxg } = m, HX = new Float32Array(L * G), HY = new Float32Array(L * G), HN = new Float32Array(L * G);
+  for (let l = 0; l < L; l++) {
+    for (let gi = 0; gi < G; gi++) { const [hx, hy] = karlqvist(xmin + gi * dxg, ys[l] + d, p.gRec); HX[l * G + gi] = hx; HY[l * G + gi] = hy; }
+    let mx = 0; for (let gi = G - 1; gi >= 0; gi--) { const o = l * G + gi; mx = Math.max(mx, Math.hypot(HX[o], HY[o]), gi + 1 < G ? Math.hypot(HX[o + 1], HY[o + 1]) : 0); HN[o] = mx; }
+  }
+  return { HX, HY, HN };
 }
 
 // The record head's field over a flaw: the same tables, rebuilt with every layer an extra distance d from the gap
 // (weaker and broader, so the shortest wavelengths and the bias near the surface suffer most). Same grid as the model.
 export function fieldTableAt(p, m, d) {
+  if (m.deep) return headTables(p, m, d);
   const { L, B, LB, G, xmin, dxg, cosb, sinb, ys } = m;
   const lnS = new Float32Array(LB * G), SG = new Int8Array(LB * G), lnSmax = new Float32Array(LB * G);
   for (let l = 0; l < L; l++) for (let gi = 0; gi < G; gi++) {
@@ -291,6 +411,7 @@ function flawTables(p, m, d) {
 // trailing edge back, each new running maximum of the reach fixes the particles between the old and new maximum;
 // once the maximum passes the top of the hk distribution, every particle is fixed and the walk stops.
 export function recordCells(m, p, a, aStart, nTotal, j0, count, seed = 1) {
+  if (m.deep) return recordTapeDeep(m, p, [{ kind: 'rec', cell0: 0, n: nTotal, a, aStart, bias: p.bias, fBias: p.fBias, phase: 0, id: 1 }], j0, count, seed);
   const { L, B, LB, M, G, xmin, dxg, lnS, lnSmax, SG, cosb, Ftab, FZ, FN, lnHk, sigHk } = m;
   const out = new Float32Array(count * L);
   const rand = mulberry32(seed * 2654435761 + j0), gauss = gaussian(rand);
@@ -394,15 +515,23 @@ export function layerFilterSpectra(p, m, n, nfft) {
   return out;
 }
 // Overlap-add one recorded chunk through the layer filters. Returns length count + n - 1, delayed by n/2.
+// With the deep model the chunk holds 2L channels: Mx per layer, then My, which the ring head reads through the vertical
+// component of its field: the Hilbert pair of the horizontal one (−i·sgn f on the same response).
 export function playChunk(Mx, L, count, spectra, nfft) {
   const yr = new Float64Array(nfft), yi = new Float64Array(nfft);
   const xr = new Float64Array(nfft), xi = new Float64Array(nfft);
-  for (let l = 0; l < L; l++) {
+  const stride = Mx.length / count | 0, chans = stride >= 2 * L ? 2 * L : L;
+  for (let ch = 0; ch < chans; ch++) {
+    const l = ch % L, perp = ch >= L;
     xr.fill(0); xi.fill(0);
-    for (let c = 0; c < count; c++) xr[c] = Mx[c * L + l];
+    for (let c = 0; c < count; c++) xr[c] = Mx[c * stride + ch];
     fft(xr, xi, false);
     const { re, im } = spectra[l];
-    for (let i = 0; i < nfft; i++) { yr[i] += xr[i] * re[i] - xi[i] * im[i]; yi[i] += xr[i] * im[i] + xi[i] * re[i]; }
+    for (let i = 0; i < nfft; i++) {
+      let hr = re[i], hi = im[i];
+      if (perp) { const sg = i === 0 || i === nfft / 2 ? 0 : i < nfft / 2 ? 1 : -1; const t = hr; hr = sg * hi; hi = -sg * t; }
+      yr[i] += xr[i] * hr - xi[i] * hi; yi[i] += xr[i] * hi + xi[i] * hr;
+    }
   }
   fft(yr, yi, true);
   const out = new Float32Array(nfft); for (let i = 0; i < nfft; i++) out[i] = yr[i] / nfft;
@@ -413,11 +542,18 @@ export function playbackWhole(p, m, Mx, n) {
   const N = nextPow2(n + 4096), L = m.L;
   const yr = new Float64Array(N), yi = new Float64Array(N), xr = new Float64Array(N), xi = new Float64Array(N);
   const H = []; for (let i = 0; i <= N / 2; i++) H.push(layerResponse(p, m, i * FS / N));
-  for (let l = 0; l < L; l++) {
+  const stride = Mx.length / n | 0, chans = stride >= 2 * L ? 2 * L : L;
+  for (let ch = 0; ch < chans; ch++) {
+    const l = ch % L, perp = ch >= L;
     xr.fill(0); xi.fill(0);
-    for (let c = 0; c < n; c++) xr[c] = Mx[c * L + l];
+    for (let c = 0; c < n; c++) xr[c] = Mx[c * stride + ch];
     fft(xr, xi, false);
-    for (let i = 0; i < N; i++) { const h = H[i <= N / 2 ? i : N - i][l]; yr[i] += xr[i] * h; yi[i] += xi[i] * h; }
+    for (let i = 0; i < N; i++) {
+      const h = H[i <= N / 2 ? i : N - i][l];
+      if (!perp) { yr[i] += xr[i] * h; yi[i] += xi[i] * h; continue; }
+      const sg = i === 0 || i === N / 2 ? 0 : i < N / 2 ? 1 : -1;   // × (−i·sgn f)
+      yr[i] += sg * xi[i] * h; yi[i] += -sg * xr[i] * h;
+    }
   }
   yr[0] = 0; yi[0] = 0;
   fft(yr, yi, true);
@@ -632,6 +768,7 @@ const hashU = (a, b, c) => (hash32(a, b, c) + 0.5) / 4294967296;
 const gaussH = (a, b, c) => Math.sqrt(-2 * Math.log(hashU(a, b, c))) * Math.cos(2 * Math.PI * hashU(a, b, c ^ 0x5bd1e995));
 
 export function recordTape(m, p, passes, j0, count, tapeSeed = 1) {
+  if (m.deep) return recordTapeDeep(m, p, passes, j0, count, tapeSeed);
   const { L, B, LB, M, G, xmin, dxg, lnS, lnSmax, SG, cosb, sinb, Ftab, FZ, FN, lnHk, sigHk, lnRerase } = m;
   const out = new Float32Array(count * L);
   const V = p.V, zoneT = m.zone / V, zoneCells = Math.ceil(zoneT * FS) + 3;
@@ -763,6 +900,255 @@ export function recordTape(m, p, passes, j0, count, tapeSeed = 1) {
   return out;
 }
 
+
+// ---------------------------------------------------------------- the deep model's recording walk
+// As recordTape, with 3-D easy axes, interacting particles and the coating's own field. Each stratum keeps the largest
+// reach so far in its + direction (A) and its − direction (Bm); a step that reaches further in its direction sets the
+// particles it newly covers that no newer step of the other direction had set. Hf (per cell, layer: x, y) is added to the
+// head's field at every bias turning point of a record pass (the coating's field, with the head's image); Hr is the field
+// at rest, applied as the newest step. Returns count × 2L: Mx for each layer, then My. No noise when clean is set.
+function deepWalk(m, p, passes, j0, count, tapeSeed, Hf, Hr, clean) {
+  const { L, B, LB, M, G, xmin, dxg, HX, HY, HN, ex, ey, ez, UT, lnRerase } = m;
+  const L2 = 2 * L, out = new Float32Array(count * L2);
+  const V = p.V, zoneT = m.zone / V, zoneCells = Math.ceil(zoneT * FS) + 3;
+  const nEff = m.nStrat / Math.max(1, p.clump), mod = p.modNoise;
+  const Iv = new Float64Array(M), Ipre = new Float64Array(M), gix = new Int32Array(M), gfx = new Float64Array(M);
+  const A = new Float64Array(LB), Bm = new Float64Array(LB), Uc = new Float64Array(LB), mm = new Float64Array(LB), done = new Uint8Array(LB), wt = new Float64Array(LB);
+  const mB = new Float64Array(LB), vA = new Float64Array(LB);
+  const ns = p.biasPair === false ? 1 : 2, hFloor = 0.02 * p.hkMed, U0 = unsetShare(UT, 0, 0), EPS = 1e-7;
+  const step1 = (lb, b, hx, hy, hz, w) => {   // one step of field (hx, hy, hz) on stratum lb; true when it leaves nothing unset
+    const along = hx * ex[b] + hy * ey[b] + hz * ez[b], S = astroidS(along, hx * hx + hy * hy + hz * hz);
+    if (along >= 0) { if (S <= A[lb]) return false; const u = unsetShare(UT, S, Bm[lb]); mm[lb] += w * (Uc[lb] - u); A[lb] = S; Uc[lb] = u; }
+    else { if (S <= Bm[lb]) return false; const u = unsetShare(UT, A[lb], S); mm[lb] -= w * (Uc[lb] - u); Bm[lb] = S; Uc[lb] = u; }
+    if (Uc[lb] < EPS) { done[lb] = 1; return true; }
+    return false;
+  };
+  for (let c = 0; c < count; c++) {
+    const j = j0 + c;
+    const jit = p.jitter ? hashU(j, tapeSeed, 17) - 0.5 : 0;
+    mB.fill(0); vA.fill(0);
+    let key = 0;
+    for (let si = 0; si < ns; si++) {
+      A.fill(0); Bm.fill(0); Uc.fill(U0); mm.fill(0); done.fill(0); wt.fill(1);
+      let remaining = LB;
+      // at rest: the coating's own field with no head near
+      if (Hr) for (let lb = 0; lb < LB; lb++) { const l = (lb / B) | 0, o = (c * L + l) * 2; if ((Hr[o] !== 0 || Hr[o + 1] !== 0) && step1(lb, lb % B, Hr[o], Hr[o + 1], 0, 1)) remaining--; }
+      for (let pi = passes.length - 1; pi >= 0 && remaining > 0; pi--) {
+        const ps = passes[pi];
+        if (ps.kind === 'bulk') { remaining = 0; if (!key) key = ps.id; break; }
+        if (j < ps.cell0 - zoneCells || j >= ps.cell0 + ps.n + zoneCells) continue;
+        if (ps.kind === 'magnet') {
+          const g = (j / FS) * V / ps.step - ps.gStart;
+          if (g < 0 || g >= ps.nl - 1) continue;
+          const i0 = g | 0, fr = g - i0;
+          for (let k = ps.K - 1; k >= 0 && remaining > 0; k--) {
+            const o = k * ps.nl + i0;
+            const hl = ps.hl[o] + fr * (ps.hl[o + 1] - ps.hl[o]), hd = ps.hd[o] + fr * (ps.hd[o + 1] - ps.hd[o]), ht = ps.ht[o] + fr * (ps.ht[o + 1] - ps.ht[o]);
+            if (Math.hypot(hl, hd, ht) < hFloor) continue;
+            if (!key) key = ps.id;
+            for (let lb = 0; lb < LB; lb++) if (!done[lb] && step1(lb, lb % B, hl, hd, ht, wt[lb])) remaining--;
+          }
+          continue;
+        }
+        if (ps.kind === 'shelf') {
+          if (j < ps.cell0 || j >= ps.cell0 + ps.n) continue;
+          const fi = j - ps.cell0 - ps.fStart, mp = fi >= 0 && fi < ps.f.length ? ps.f[fi] / m.gpb : 0;
+          for (let lb = 0; lb < LB; lb++) { if (done[lb]) continue; mm[lb] += wt[lb] * ps.phi * mp * Uc[lb]; wt[lb] *= 1 - ps.phi; }
+          continue;
+        }
+        if (ps.kind === 'erase') {   // an AC erase leaves what it reaches following its neighbours' fields: no net magnetisation
+          if (j < ps.cell0 || j >= ps.cell0 + ps.n) continue;
+          if (!key) key = ps.id;
+          const off = ps.level ? ps.level / (p.eraseLevel || 8) : 1;
+          for (let lb = 0; lb < LB; lb++) {
+            if (done[lb]) continue;
+            const Sr = Math.exp(lnRerase[lb]) * off;
+            if (Sr > A[lb] || Sr > Bm[lb]) { if (Sr > A[lb]) A[lb] = Sr; if (Sr > Bm[lb]) Bm[lb] = Sr; Uc[lb] = unsetShare(UT, A[lb], Bm[lb]); if (Uc[lb] < EPS) { done[lb] = 1; remaining--; } }
+          }
+          continue;
+        }
+        const F = ps.fBias, twoF = 2 * F, tEnd = ps.n / FS, alen = ps.a.length;
+        const tc = (j - ps.cell0 + jit) / FS - (ns > 1 ? 0.25 / F : 0) + si * 0.5 / F;
+        const kFirst = Math.ceil(twoF * (tc - zoneT - ps.phase) - 0.5);
+        let any = false;
+        for (let s = 0; s < M; s++) {
+          const k = kFirst + s, tk = (0.25 + 0.5 * k) / F + ps.phase;
+          if (tk < 0 || tk > tEnd) Iv[s] = 0;
+          else {
+            const gpos = tk * FS; let au = 0;
+            if (gpos <= ps.n - 1) {
+              const i0 = Math.floor(gpos), fr = gpos - i0, li = i0 - ps.aStart;
+              const v0 = li >= 0 && li < alen ? ps.a[li] : 0, v1 = li + 1 >= 0 && li + 1 < alen ? ps.a[li + 1] : 0;
+              au = v0 + fr * (v1 - v0);
+            }
+            Iv[s] = au + ((k & 1) ? -ps.bias : ps.bias); any = true;
+          }
+          const gp = (V * (tc - tk) - xmin) / dxg;
+          let gi = Math.floor(gp); if (gi < 0) gi = 0; else if (gi > G - 2) gi = G - 2;
+          gix[s] = gi; gfx[s] = gp - gi;
+          Ipre[s] = s > 0 ? Math.max(Ipre[s - 1], Math.abs(Iv[s])) : Math.abs(Iv[s]);
+        }
+        if (!any) continue;
+        if (!key) key = ps.id;
+        let dj = 0;
+        if (ps.drops) for (const dr of ps.drops) if (j >= dr.c0 && j < dr.c1) dj = Math.max(dj, dr.d * Math.sin(Math.PI * (j - dr.c0 + 0.5) / (dr.c1 - dr.c0)));
+        const ft = dj > 0.02e-6 ? flawTables(p, m, dj) : null;
+        const XA = ft ? ft.a.HX : HX, XB = ft ? ft.b.HX : HX, YA = ft ? ft.a.HY : HY, YB = ft ? ft.b.HY : HY, NA = ft ? ft.a.HN : HN, wq = ft ? ft.w : 0;
+        for (let lb = 0; lb < LB; lb++) {
+          if (done[lb]) continue;
+          const l = (lb / B) | 0, b = lb % B, row = l * G, w = wt[lb];
+          const fo = (c * L + l) * 2, hfx = Hf ? Hf[fo] : 0, hfy = Hf ? Hf[fo + 1] : 0, hfn = Math.hypot(hfx, hfy);
+          const exb = ex[b], eyb = ey[b];
+          let a = A[lb], bq = Bm[lb], uc = Uc[lb], m0 = mm[lb];
+          for (let s = M - 1; s >= 0; s--) {
+            const I = Iv[s]; if (I === 0 && !Hf) continue;
+            const o = row + gix[s], gf = gfx[s];
+            const x0 = XA[o] + wq * (XB[o] - XA[o]), x1 = XA[o + 1] + wq * (XB[o + 1] - XA[o + 1]);
+            const y0 = YA[o] + wq * (YB[o] - YA[o]), y1 = YA[o + 1] + wq * (YB[o + 1] - YA[o + 1]);
+            const hx = I * (x0 + gf * (x1 - x0)) + hfx, hy = I * (y0 + gf * (y1 - y0)) + hfy;
+            const along = hx * exb + hy * eyb, S = astroidS(along, hx * hx + hy * hy);
+            if (along >= 0) {
+              if (S <= a) { if (2 * (Ipre[s] * NA[o] + hfn) <= (a < bq ? a : bq)) break; continue; }
+              const u = unsetShare(UT, S, bq); m0 += w * (uc - u); a = S; uc = u;
+            } else {
+              if (S <= bq) { if (2 * (Ipre[s] * NA[o] + hfn) <= (a < bq ? a : bq)) break; continue; }
+              const u = unsetShare(UT, a, S); m0 -= w * (uc - u); bq = S; uc = u;
+            }
+            if (uc < EPS) { done[lb] = 1; remaining--; break; }
+          }
+          A[lb] = a; Bm[lb] = bq; Uc[lb] = uc; mm[lb] = m0;
+        }
+      }
+      for (let lb = 0; lb < LB; lb++) { mB[lb] += mm[lb] / ns; vA[lb] += (1 - mm[lb] * mm[lb]) / ns; }
+    }
+    for (let l = 0; l < L; l++) {
+      let mx = 0, my = 0, vxa = 0, vya = 0, vxb = 0, vyb = 0;
+      for (let b = 0; b < B; b++) {
+        const lb = l * B + b, m2 = mod * mB[lb] * mB[lb];
+        mx += ex[b] * mB[lb]; my += ey[b] * mB[lb];
+        vxa += ex[b] * ex[b] * vA[lb]; vya += ey[b] * ey[b] * vA[lb]; vxb += ex[b] * ex[b] * m2; vyb += ey[b] * ey[b] * m2;
+      }
+      let vx = mx / B, vy = my / B;
+      if (p.noise && !clean) {
+        vx += (Math.sqrt(vxa / nEff) * gaussH(j, l + 101 * key, tapeSeed) + Math.sqrt(vxb / nEff) * gaussH(j, l, tapeSeed ^ 0x2545F491)) / B;
+        vy += (Math.sqrt(vya / nEff) * gaussH(j, l + 701 * key, tapeSeed ^ 0x51ED27) + Math.sqrt(vyb / nEff) * gaussH(j, l + 7, tapeSeed ^ 0x3C6EF372)) / B;
+      }
+      out[c * L2 + l] = vx; out[c * L2 + L + l] = vy;
+    }
+  }
+  return out;
+}
+// The coating's field from a block of magnetisation (vx, vy: N cells × L, cell-major), into hx, hy: a convolution along the
+// tape with the kernel (the head's image included while recording: 'freeze'; without it at rest), done block by block with FFTs.
+function kernelSpectra(m, mode) {
+  const key = 'ks_' + mode; if (m[key]) return m[key];
+  // The field that acts while a place freezes is taken from the whole pattern, both sides: the tape still under the bias
+  // behind it is cycling, but its average over a bias cycle already follows the signal, so the pattern has no charged end there.
+  const { L, D, W } = m, K = mode === 'freeze' ? m.KI : m.KF, NF = nextPow2(Math.max(512, 8 * D)), spec = [];
+  const wz = () => 1;
+  for (let q = 0; q < L * L * 4; q++) {
+    const re = new Float64Array(NF), im = new Float64Array(NF), pair = q >> 2, comp = q & 3;
+    for (let d = -D; d <= D; d++) re[(NF - d) % NF] = wz(d) * K[(pair * W + d + D) * 4 + comp];
+    fft(re, im, false); spec.push({ re, im });
+  }
+  return (m[key] = { NF, spec });
+}
+function applyK(m, mode, vx, vy, hx, hy, N) {
+  const { L, D, u } = m, { NF, spec } = kernelSpectra(m, mode), hop = NF - 2 * D;
+  const VR = [], VI = []; for (let q = 0; q < 2 * L; q++) { VR.push(new Float64Array(NF)); VI.push(new Float64Array(NF)); }
+  const ar = new Float64Array(NF), ai = new Float64Array(NF), br = new Float64Array(NF), bi = new Float64Array(NF);
+  for (let o0 = 0; o0 < N; o0 += hop) {
+    for (let l = 0; l < L; l++) {
+      const xr = VR[l], yr = VR[L + l]; xr.fill(0); yr.fill(0); VI[l].fill(0); VI[L + l].fill(0);
+      for (let i = 0; i < NF; i++) { const c = o0 - D + i; if (c >= 0 && c < N) { xr[i] = vx[c * L + l]; yr[i] = vy[c * L + l]; } }
+      fft(xr, VI[l], false); fft(yr, VI[L + l], false);
+    }
+    for (let l = 0; l < L; l++) {
+      ar.fill(0); ai.fill(0); br.fill(0); bi.fill(0);
+      for (let l2 = 0; l2 < L; l2++) {
+        const q = (l * L + l2) * 4, kxx = spec[q], kyx = spec[q + 1], kxy = spec[q + 2], kyy = spec[q + 3];
+        const xr = VR[l2], xi = VI[l2], yr = VR[L + l2], yi = VI[L + l2];
+        for (let i = 0; i < NF; i++) {
+          ar[i] += kxx.re[i] * xr[i] - kxx.im[i] * xi[i] + kxy.re[i] * yr[i] - kxy.im[i] * yi[i];
+          ai[i] += kxx.re[i] * xi[i] + kxx.im[i] * xr[i] + kxy.re[i] * yi[i] + kxy.im[i] * yr[i];
+          br[i] += kyx.re[i] * xr[i] - kyx.im[i] * xi[i] + kyy.re[i] * yr[i] - kyy.im[i] * yi[i];
+          bi[i] += kyx.re[i] * xi[i] + kyx.im[i] * xr[i] + kyy.re[i] * yi[i] + kyy.im[i] * yr[i];
+        }
+      }
+      fft(ar, ai, true); fft(br, bi, true);
+      const g = u / NF;
+      for (let i = D; i < NF - D; i++) { const c = o0 - D + i; if (c >= N) break; hx[c * L + l] = g * ar[i]; hy[c * L + l] = g * br[i]; }
+    }
+  }
+}
+// Recording with the coating's own field. An AC-biased recording is sensitive to a steady field (that is what makes it
+// linear), so the field of the recorded pattern pushes back: the recorded magnetisation is the one consistent with the
+// field it makes, M = F(u·K·M), F being the walk with that field added at every bias turning point (K: the coating's kernel
+// with the head's image). Solved by a few quasi-Newton steps. The walk's own 2 × 2 susceptibility χ at each cell and layer
+// (two extra walks, with a small steady field along and through the tape) gives the linear model (I − χ·u·K), inverted by
+// BiCGSTAB to turn each residual F(u·K·M) − M into a correction. The last walk also applies the field at rest (no head) as
+// the newest step. Neighbours beyond the chunk are walked too, so its ends see the same field as its middle.
+export let deepLog = null;
+export function setDeepLog(fn) { deepLog = fn; }
+export function recordTapeDeep(m, p, passes, j0, count, tapeSeed = 1) {
+  const { L, D, u } = m, L2 = 2 * L;
+  if (!(u > 1e-6) || m.iters < 1) return deepWalk(m, p, passes, j0, count, tapeSeed, null, null, false);
+  const P = 2 * D, e0 = j0 - P, N = count + 2 * P, delta = p.deepDelta || 0.01, n = N * L;
+  const walk = H => deepWalk(m, p, passes, e0, N, tapeSeed, H, null, true);
+  const F0 = walk(null), Z = new Float32Array(2 * n);
+  for (let i = 0; i < n; i++) Z[2 * i] = delta;
+  const Fx = walk(Z); Z.fill(0); for (let i = 0; i < n; i++) Z[2 * i + 1] = delta;
+  const Fy = walk(Z);
+  // χ: [xx, xy, yx, yy] per cell and layer
+  const chi = new Float64Array(n * 4);
+  for (let c = 0; c < N; c++) for (let l = 0; l < L; l++) {
+    const i = c * L + l, ox = c * L2 + l, oy = ox + L;
+    chi[4 * i] = (Fx[ox] - F0[ox]) / delta; chi[4 * i + 1] = (Fy[ox] - F0[ox]) / delta;
+    chi[4 * i + 2] = (Fx[oy] - F0[oy]) / delta; chi[4 * i + 3] = (Fy[oy] - F0[oy]) / delta;
+  }
+  // The perpendicular magnetisation is small: its field is included as it comes out of the first walk (its own feedback
+  // loop is left open), and the longitudinal part is solved for.
+  const hx = new Float64Array(n), hy = new Float64Array(n), zero = new Float64Array(n);
+  for (let i = 0; i < n; i++) chi[4 * i] = Math.max(1e-3, chi[4 * i]);
+  const A = (v, out) => {   // (I − χxx·u·Kxx − χxy·u·Kyx) v
+    applyK(m, 'freeze', v, zero, hx, hy, N);
+    for (let i = 0; i < n; i++) out[i] = v[i] - (chi[4 * i] * hx[i] + chi[4 * i + 1] * hy[i]);
+  };
+  const dot = (a, b) => { let s2 = 0; for (let i = 0; i < n; i++) s2 += a[i] * b[i]; return s2; };
+  const solve = b => {   // BiCGSTAB
+    const x = new Float64Array(n), r = Float64Array.from(b), rh = Float64Array.from(b), pv = new Float64Array(n), v = new Float64Array(n), sv = new Float64Array(n), t = new Float64Array(n);
+    let rho = 1, alpha = 1, omega = 1; const bn = Math.sqrt(dot(b, b)) || 1;
+    for (let it = 0; it < 60; it++) {
+      const rho1 = dot(rh, r); if (Math.abs(rho1) < 1e-300) break;
+      const beta = (rho1 / rho) * (alpha / omega); rho = rho1;
+      for (let i = 0; i < n; i++) pv[i] = r[i] + beta * (pv[i] - omega * v[i]);
+      A(pv, v); alpha = rho1 / (dot(rh, v) || 1e-300);
+      for (let i = 0; i < n; i++) sv[i] = r[i] - alpha * v[i];
+      A(sv, t); omega = dot(t, sv) / (dot(t, t) || 1e-300);
+      for (let i = 0; i < n; i++) { x[i] += alpha * pv[i] + omega * sv[i]; r[i] = sv[i] - omega * t[i]; }
+      if (Math.sqrt(dot(r, r)) < 1e-4 * bn || !isFinite(omega)) break;
+    }
+    return x;
+  };
+  const cx = new Float64Array(n), cy = new Float64Array(n), r = new Float64Array(n);
+  const fieldOf = (mode, from, cnt) => {
+    applyK(m, mode, cx, cy, hx, hy, N);
+    const o = new Float32Array(cnt * L * 2); for (let c = 0; c < cnt; c++) for (let l = 0; l < L; l++) { const i = (from + c) * L + l; o[(c * L + l) * 2] = hx[i]; o[(c * L + l) * 2 + 1] = hy[i]; }
+    return o;
+  };
+  let Fk = F0;
+  for (let it = 0; it < m.iters; it++) {
+    let rn = 0, mn = 0;
+    for (let c = 0; c < N; c++) for (let l = 0; l < L; l++) { const i = c * L + l, ox = c * L2 + l; r[i] = Fk[ox] - cx[i]; cy[i] = F0[ox + L]; rn += r[i] * r[i]; mn += Fk[ox] * Fk[ox]; }
+    if (deepLog) deepLog(it, Math.sqrt(rn / (mn || 1)));
+    const dx = solve(r);
+    for (let i = 0; i < n; i++) cx[i] = Math.max(-1, Math.min(1, cx[i] + dx[i]));
+    if (it < m.iters - 1) Fk = walk(fieldOf('freeze', 0, N));
+  }
+  const Hf = fieldOf('freeze', P, count), Hr = fieldOf('rest', P, count);
+  return deepWalk(m, p, passes, j0, count, tapeSeed, Hf, Hr, false);
+}
+
 // ---------------------------------------------------------------- tape life: storage, wear, dropouts
 // Print-through and self-erasure on the shelf. The smallest particles are thermally unstable: the fraction whose energy
 // barrier (KV/kT, log-normal across particles) is crossed within storage time t (attempt rate 1e9 /s) slowly forget their
@@ -853,4 +1239,32 @@ export function dropouts(y, p, list) {
     }
   }
   return out;
+}
+
+// The magnetisation (per layer, along the tape) left by a bias-only passage with a steady field h0 along the tape added:
+// the anhysteretic curve of the model's population. Deep model only.
+export function steadyResponse(m, p, h0) {
+  const n = 4096, pass = [{ kind: 'rec', cell0: 0, n, a: new Float32Array(2), aStart: 0, bias: p.bias, fBias: p.fBias, phase: 0, id: 1 }];
+  const Hf = new Float32Array(m.L * 2); for (let l = 0; l < m.L; l++) Hf[2 * l] = h0;
+  return deepWalk(m, { ...p, jitter: false, noise: false }, pass, n >> 1, 1, 1, Hf, null, true).subarray(0, m.L);
+}
+
+// Alignment for the deep model, where every render is slow: a coarse bias sweep around a starting bias (the point overDb
+// past the peak at fA), the treble trim by secant, the drive for 3 % distortion from a −6 dBFS sine, the playback gain.
+export function alignDeep(p0, opts = {}) {
+  const overDb = opts.overDb ?? 3, fT = opts.fT || 10000, fA = opts.fA || 10000, amp = 0.05, dBv = v => 20 * Math.log10(v);
+  const p = { ...p0, emph: { ...p0.emph }, trimF: opts.trimF || p0.trimF, trimDb: 0, levelDb: 0, agc: false, noise: false, jitter: false };
+  const m = buildModel(p), tone = (q, f, a) => toneTest(q, m, f, a, { dur: 0.035, skip: 0.012 }), resp = (q, f) => dBv(tone(q, f, amp).amp / amp);
+  const bs = [0.3, 0.4, 0.5, 0.6, 0.75, 0.9, 1.05, 1.2, 1.4, 1.7, 2.0, 2.4].map(k => p0.bias * k), cv = bs.map(b => resp({ ...p, bias: b }, fA));
+  const ip = cv.indexOf(Math.max(...cv)); let bias = bs[bs.length - 1];
+  for (let i = ip; i < bs.length - 1; i++) if (cv[i + 1] <= cv[ip] - overDb) { const fr = (cv[i] - (cv[ip] - overDb)) / (cv[i] - cv[i + 1]); bias = bs[i] * (bs[i + 1] / bs[i]) ** fr; break; }
+  p.bias = bias;
+  const at = t => resp({ ...p, trimDb: t }, fT) - resp({ ...p, trimDb: t }, 1000);
+  let ta = 0, da = at(0), tb = Math.min(40, Math.max(-6, -da)), db = at(tb);
+  for (let it = 0; it < 2 && Math.abs(db) > 0.3; it++) { const t2 = Math.min(48, Math.max(-6, tb - db * (tb - ta) / ((db - da) || 1e-9))); ta = tb; da = db; tb = t2; db = at(t2); }
+  p.trimDb = tb;
+  let lo = 0.02, hi = 8;
+  for (let it = 0; it < 9; it++) { const mid = Math.sqrt(lo * hi); if (tone(p, 1000, mid).thd > 0.03) hi = mid; else lo = mid; }
+  p.drive = p.drive * Math.sqrt(lo * hi) / 0.5;
+  return { bias, trimDb: p.trimDb, trimF: p.trimF, drive: p.drive, outGain: 10 ** (-resp(p, 1000) / 20) };
 }

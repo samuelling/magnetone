@@ -106,6 +106,50 @@
 - Cassettes are particle tapes (Type I, 1⅞ ips) written at draft depth (4 × 4 strata); the hangman program is original,
   written for this machine.
 
+## The deep model (depth: 'deep'; js/tape-core.js, checks in js/spin.js)
+
+An optional, much slower particle model (a workshop setting). The fast model stays the default.
+
+- **Easy axes in 3-D.** A polar tilt from the tape's length (Rayleigh, from the tilt spread) and an azimuth around it. The
+  astroid is symmetric about the axis, so a field acts through its component along the axis and the rest of its length. The
+  layers' perpendicular magnetisation is kept and read by the ring head through the Hilbert pair of its longitudinal response.
+- **Particles feel their neighbours.** Each particle sits in a steady random field h′ along its axis (normal, 0.2 × the median
+  switching field): Preisach's interaction field. A + step of reach S sets it if S ≥ hk − h′, a − step if S ≥ hk + h′. Walking
+  back with the largest + reach A and − reach B, the unset share U(A, B) of a log-normal hk × normal h′ population is
+  tabulated, so the interacting population is still walked exactly as one stratum. This is what gives a finite response to
+  a steady field (anhysteretic susceptibility); without it the curve is a cliff. Sensitivity drops about 13 dB, and the
+  signal current at MOL comes out 14–19 dB below the bias on cassettes, near real decks.
+- **The coating's own field.** The magnetised coating is a grid of uniformly magnetised rectangles; the field at each cell
+  and layer from all the others is exact in 2-D (edge charges), with the head's soft poles mirroring it while recording
+  (image 0.9) and no head at rest. It is added to the head's field at every bias turning point, so the recorded pattern must be
+  consistent with the field it makes: M = F(u·K·M). Solved by quasi-Newton steps: two extra walks measure each cell's
+  susceptibility to a steady field along and through the tape, BiCGSTAB inverts (I − χ·u·K) with the kernel applied by FFT,
+  and each step's residual is fed back (1 → 0.26 → 0.03 → 0.016 → 0.008). The perpendicular part's field is taken from the
+  first walk (its own loop is left open). The field at rest acts as the newest step.
+- What comes out (cassette, `validation/deeptest.mjs`): the coating's own field costs 3 dB at 300 Hz, 5 dB at 1 kHz, 13 dB at
+  6 kHz and 18 dB at 12 kHz (self-demagnetisation grows as the wavelength approaches the coating thickness); without the
+  head's mirror it would be 8, 12, 24 and 28 dB. Each format has its own deep alignment (`js/align-deep.js`, from
+  `validation/calibrate_deep.mjs`): lower bias on the reels, much more record treble boost (38–48 dB peak), so treble
+  saturates earlier than in the fast model.
+- **Not settled.** How much of this short-wavelength loss real decks show is uncertain: the model treats the tape still under
+  the bias as carrying its eventual magnetisation (two-sided field), and takes the neighbours' field along the axis with unit
+  weight. With the neighbours' field added as a true vector, discrete particles respond up to 0.12 less (of saturation). The
+  workshop has knobs for the neighbours' spread, the own field's strength and the head's mirror.
+- Cost: about six walks per stretch of tape plus the solve; roughly 50 times the fast model.
+
+### Checks against more literal physics (workshop panels)
+
+- **Landau–Lifshitz–Gilbert.** One particle's moment integrated in time (Heun, renormalised; damping 0.5): a slowly raised
+  field flips it within 0.015 × the anisotropy field of the astroid at 13 angles. With a 0.11 ns rise and damping 0.05 it flips
+  early by precession (0.41 against 0.50 at 45°). A moment precesses in about 0.1 ns and a cassette cell takes 0.25 ms to pass
+  the head, so LLG through a real recording would need about 10⁹ steps per particle per sample: it is a check, not the engine.
+- **Heat and time.** The same equation with Brown's thermal field (KV/kT = 70): the field that flips half of 20 runs falls
+  with duration as Néel–Brown predicts (0.592 / 0.574, 0.536 / 0.531, 0.505 / 0.502 at 2 ns, 22 ns, 170 ns), the law the
+  shelf model uses out to years.
+- **Discrete particles.** 3,000 particles with their own switching field, 3-D axis, neighbours' field and barrier, taken
+  forwards through the bias turning points with a steady field: within 0.02 of the population formula (sampling noise), and
+  within 0.02 with Néel–Brown hops over the barrier at the bias half-cycle's duration.
+
 ## Assumed values
 
 Head gaps, spacings, coating thicknesses, particle sizes and packing fractions are typical figures, not measurements. The alignment
