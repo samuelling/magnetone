@@ -62,8 +62,10 @@ export class Screen {
     g.fillStyle = '#05070a'; g.fillRect(0, 0, cw2, ch2);
     g.imageSmoothingEnabled = true; g.globalAlpha = this.power;
     // bloom, then the sharp dots
-    g.filter = 'blur(6px)'; g.globalAlpha = 0.55 * this.power; g.drawImage(this.off, 0, 0, cw2, ch2);
-    g.filter = 'blur(1.2px)'; g.globalAlpha = this.power; g.drawImage(this.off, 0, 0, cw2, ch2);
+    // the picture sits inside a black margin, as on a CRT, so the rounded glass never clips the corner characters
+    const mx = cw2 * 0.06, my = ch2 * 0.07, iw = cw2 - 2 * mx, ih = ch2 - 2 * my;
+    g.filter = 'blur(6px)'; g.globalAlpha = 0.55 * this.power; g.drawImage(this.off, mx, my, iw, ih);
+    g.filter = 'blur(1.2px)'; g.globalAlpha = this.power; g.drawImage(this.off, mx, my, iw, ih);
     g.filter = 'none';
     // scan lines
     g.globalAlpha = 0.28; g.fillStyle = '#000';

@@ -159,7 +159,7 @@ export function initMachine({ pool, lab }) {
       catchUp(); screen.cursor = -1;
     }
     screen.draw(mem);
-    if (D.motor && D.playing && !D.busy) counterUI();
+    if (D.motor && D.playing && !D.busy) { counterUI(); loadNote(); }
     if (S.running) requestAnimationFrame(frame);
   }
   function start() { if (!S.running) { S.running = true; S.last = 0; requestAnimationFrame(frame); } }
@@ -241,6 +241,17 @@ export function initMachine({ pool, lab }) {
     else if (!D.busy) $('#deckNote').textContent = D.tape ? (D.motor && D.playing ? (D.rec ? 'Recording…' : 'Playing…') : D.playing ? 'Waiting for the computer to start the motor.' : '') : 'Pick a cassette below.';
     for (const b of $$('#deck .transport button')) b.disabled = !D.tape || D.busy;
     counterUI(); cassUI();
+  }
+  // what the computer is doing with the tape, in words (the stars on the screen say the same)
+  let lastNote = '';
+  function loadNote() {
+    if (S.mode !== 'basic' || D.rec) return;
+    let m = '';
+    if (basic.state === 'cload' && basic.cload) {
+      const r = basic.cload, n = r.bytes.length;
+      m = !r.sync ? `Playing… listening for a file (${(D.pos / C.FS).toFixed(0)} s into the tape).` : `Found a file: loading, ${n} bytes so far. Stars at the top right of the screen.`;
+    }
+    if (m && m !== lastNote) { lastNote = m; $('#deckNote').textContent = m; }
   }
   function counterUI() { $('#deckCounter').textContent = String(Math.floor(D.pos / C.FS * 1.6) % 1000).padStart(3, '0'); cassUI(); }
   function cassUI() {
