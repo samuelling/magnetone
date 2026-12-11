@@ -106,3 +106,6 @@ reach each particle sets it, so a running maximum of the reach and the switching
 - `tapetest.mjs`: the persistent tape. A fresh take equals the single-pass engine; recording over without erasing leaves a ghost; erase-head strength sweep; thermally unstable fraction on the shelf.
 - `printtest.mjs`: print-through level (pre-echo of a 1 kHz burst one wrap away) after a day, a year, 10 years and in a hot attic.
 - `lifetest.mjs`: shelf time as a pass in the history (matches the quick version; survives re-recording elsewhere) and a flaw under the record head (a lasting dip only there, by frequency, with the record field recomputed at the greater distance).
+- `datatest.mjs`, `apppath.mjs`: data saved as tones and loaded back (straight engine; the app's own Tape path).
+- `magnettest.mjs`: the closed-form block field against a dipole sum. `magnettape.mjs`: magnets against a recorded cassette, Type I and IV.
+- `datalife.mjs`: a saved picture through magnets, shelf and wear.

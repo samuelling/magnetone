@@ -59,6 +59,30 @@
   as about 7 dB.)
 - Generations: dub the tape's output onto a fresh tape; A/B still compares with the first sound.
 
+## Data on cassette (js/data.js)
+
+- Bytes as FSK tones, as home computers did: 1200 Hz = 0, 2400 Hz = 1, at 300 baud (Kansas City standard) or 1200 baud;
+  start bit, 8 data bits LSB first, 2 stop bits; a 1.5 s leader. The file goes in numbered 256-byte blocks, each with two
+  sync bytes, STX, block number, length and a CRC-16 (CCITT), so a damaged load resynchronises and reports which blocks failed.
+- Read back as the hardware did: band-limit, zero crossings with hysteresis, half-cycles called long (0) or short (1),
+  a UART sampling the middle of each bit. A mono player sums the tracks.
+- Round trips are clean on a fresh cassette, even 12 dB too hot (`validation/datatest.mjs`, `apppath.mjs`).
+
+## Magnets (js/magnet.js)
+
+- Field of a uniformly magnetised block in closed form (surface charge on its pole faces; matches a 40³ dipole sum to
+  0.1 %, `validation/magnettest.mjs`); real magnets are sums of blocks: a fridge sheet's alternating 2 mm stripes, a
+  speaker's ferrite ring, neodymium blocks, a weakly magnetised screwdriver tip.
+- The tape's path through the field follows the wound pack (radius and angle along the take; tracks at their heights across
+  the tape; the shell or flange between magnet and tape). The field (along, through, across the tape, in units of a ferric
+  median switching field of 40 kA/m) acts on every particle through its 3-D astroid, as a pass in the tape's history: set
+  down and lifted off (one step) or waved past (24 positions).
+- Emerges (`validation/magnettape.mjs`): a fridge magnet on a cassette shell does nothing (0.7 kA/m at the tape); a speaker
+  magnet on the shell wipes most of a Type I take; a small neodymium magnet wipes a patch on contact and nothing at 1 cm;
+  metal tape (3× the switching field) loses at most a few dB where ferric is erased.
+- Wow and flutter are one capstan's: the same speed deviation for every track (an earlier version gave each track its own,
+  which smeared stereo and broke mono data loads by cancelling the tones).
+
 ## Assumed values
 
 Head gaps, spacings, coating thicknesses, particle sizes and packing fractions are typical figures, not measurements. The alignment

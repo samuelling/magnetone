@@ -207,3 +207,16 @@ footer a { color: #ffb347; }
 #history li { margin: 1px 0; }
 .tapeopts .row { margin-bottom: 8px; }
 .tapeopts .lbl { min-width: 76px; }
+
+/* data: a green-screen load */
+.datapanel { margin-top: 16px; padding: 14px 16px; background: rgba(0,0,0,.08); border-radius: 6px; box-shadow: inset 0 1px 3px rgba(0,0,0,.25); }
+.blockmap { display: flex; flex-wrap: wrap; gap: 3px; margin: 10px 0; }
+.blockmap span { width: 14px; height: 10px; border-radius: 2px; background: #39d16b; box-shadow: 0 0 6px rgba(57,209,107,.6); }
+.blockmap span.crc { background: #ff9c3a; box-shadow: 0 0 6px rgba(255,156,58,.7); }
+.blockmap span.missing { background: #c8281e; box-shadow: 0 0 6px rgba(200,40,30,.7); }
+.dataviews { align-items: flex-start; gap: 14px; }
+pre.crt { flex: 1 1 420px; margin: 0; max-height: 340px; overflow: auto; padding: 12px 14px; border-radius: 8px; border: 6px solid #1d1d1c;
+  background: radial-gradient(ellipse at 50% 45%, #0b2414, #041008 75%); color: #7dffa0; font: 13px/1.35 var(--mono); white-space: pre-wrap; text-shadow: 0 0 6px rgba(109,255,158,.6); }
+pre.crt .bad { color: #ff6b4a; background: rgba(255,107,74,.18); text-shadow: 0 0 6px rgba(255,107,74,.8); }
+canvas.crtimg { width: 256px; height: 192px; image-rendering: pixelated; border-radius: 6px; border: 6px solid #1d1d1c; background: #000; }
+#msg { font: 13px var(--mono); background: #120a06; color: #ffd9a8; border: 0; border-radius: 4px; padding: 6px 8px; box-shadow: inset 0 1px 3px #000; }

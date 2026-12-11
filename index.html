@@ -33,6 +33,13 @@
           <button data-demo="sweep">Sweep</button><button data-demo="silence" title="Record nothing and listen to the tape itself">Silence</button>
         </div>
       </div>
+      <div class="row wrap" style="margin-top:10px"><span class="or">or save data:</span>
+        <div class="chips" id="dataChips"><button data-d="basic">BASIC program</button><button data-d="picture">Picture</button><button data-d="text">Type a message</button><button data-d="file">Your file</button></div>
+        <div class="chips" id="baudChips"><button data-b="kcs300">300 baud</button><button data-b="b1200" class="on">1200 baud</button></div>
+        <input type="file" id="dataFile" hidden>
+      </div>
+      <div id="msgBox" hidden class="row wrap" style="margin-top:8px"><textarea id="msg" rows="3" cols="50">HELLO FROM THE TAPE.</textarea><button class="btn small" id="msgGo">Save this</button></div>
+      <p class="hint" id="dataNote"></p>
       <p class="hint" id="micnote" hidden>The microphone is on while this button is red, and off the moment you stop.</p>
       <div id="srcbox" hidden>
         <div class="srcinfo" id="srcinfo"></div>
@@ -117,6 +124,12 @@
       <div class="vus"><canvas id="vuL" class="vu"></canvas><canvas id="vuR" class="vu"></canvas></div>
       <canvas id="outwave" class="wave"></canvas>
       <canvas id="specPlot" class="plot"></canvas>
+      <div id="dataPanel" class="datapanel" hidden>
+        <h3>Load the data back</h3>
+        <div class="row wrap"><button class="btn" id="loadData">LOAD</button><span id="dataSummary" class="hint"></span></div>
+        <div id="blockMap" class="blockmap"></div>
+        <div class="row wrap dataviews"><pre id="dataOut" class="crt"></pre><canvas id="dataImg" class="crtimg" hidden></canvas><canvas id="dataImgOrig" class="crtimg" hidden></canvas></div>
+      </div>
       <div class="row wrap"><button class="btn" id="dl">Download the tape (WAV)</button><span id="dlnote" class="hint"></span></div>
     </div>
   </section>
@@ -162,6 +175,11 @@
           <p class="hint">Plays this tape into another blank of the same kind: hiss, treble loss and distortion stack up generation by generation.</p>
           <h3>Record over it</h3>
           <p class="hint">Pick another sound in step 1 and record with the erase head off or worn: the bias of the new take only reaches some of the particles, and the old take survives underneath. Record one track only to overdub.</p>
+          <h3>A magnet nearby</h3>
+          <div class="chips" id="magChips"><button data-mag="fridge">Fridge magnet</button><button data-mag="screwdriver">Screwdriver</button><button data-mag="speaker">Speaker magnet</button><button data-mag="neodisc">Small neodymium</button><button data-mag="neoblock">Big neodymium</button></div>
+          <div class="row wrap sliders" style="margin-top:6px"><label>Gap to the cassette or reel <input type="range" id="magDist" min="0" max="40" step="1" value="0"> <output id="magDistV">0 mm</output></label></div>
+          <div class="row wrap"><div class="chips" id="magMove"><button data-mv="place">Set it down, lift it off</button><button data-mv="wave">Wave it past</button></div><button class="btn" id="magGo">Bring the magnet</button></div>
+          <p class="hint" id="magNote"></p>
           <h3>Degauss</h3>
           <button class="btn" id="bulk">Bulk erase the tape</button>
           <p class="hint">A strong slowly fading AC field that scrambles every particle: back to a blank (but now worn) tape.</p>
@@ -199,6 +217,8 @@
       length gives the low-frequency head bump; azimuth error loses treble. Then the standard playback equaliser (IEC/NAB time constants) and the transport’s wow and flutter.</p>
     <h4>The tape remembers</h4>
     <p>A tape is kept as its history: every pass of the erase head and every recording, with the exact head current that went in. To play it, each place on the tape is read back through that history from the newest pass to the oldest. The last swing to reach a particle sets it, and an erase head that saturates the coating ends the search. So recording without erasing leaves the old take wherever the new bias did not reach (the deep layers and the hardest particles), a worn erase head leaves a ghost, and each place on the tape keeps its own fixed scatter of particles. Time on the shelf is part of the history too: the thermally unstable particles that forgot and took up the field of the next wrap (print-through) stay that way until a later pass reaches them, so re-recording part of a tape leaves the rest aged. Flaws lift the tape off the head both when it is recorded (a weaker field: a lasting dip) and when it is played (a dropout), and multiply with wear; dust passing the head can spoil a single take.</p>
+    <h4>Data, and magnets</h4>
+    <p>Data is saved the way home computers did it, as tones (frequency-shift keying: 1200 Hz for a 0, 2400 Hz for a 1, at 300 or 1200 baud), in numbered blocks with a checksum each, and loaded back by counting zero crossings, as the hardware did. A magnet's field is computed exactly for uniformly magnetised blocks and summed for real shapes (a fridge sheet's alternating stripes, a speaker's ferrite ring, neodymium blocks). It is applied to every particle through its astroid, wrap by wrap through the wound pack, as another pass in the tape's history: so damage comes once per turn of the reel, worst on the outer wraps and on the track nearer the magnet, and a high-coercivity metal tape resists it.</p>
     <h4>Alignment</h4>
     <p>Each format is aligned as a technician would: bias set by the overbias method, then the record EQ’s treble boost set for flat response, and the level set so a
       −6 dBFS sine reaches the tape’s maximum output level (3 % distortion).</p>

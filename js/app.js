@@ -5,6 +5,8 @@ import { Tape } from './tape.js';
 import { decodeFile, MicRecorder, demoSound, wavBlob, ABPlayer, audioCtx } from './audio.js';
 import { plot, stripe } from './plots.js';
 import { VU, Reels } from './vintage.js';
+import * as D from './data.js';
+import * as G from './magnet.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const pool = new Pool();
@@ -22,6 +24,7 @@ const state = {
   biasDb: 0, quality: 'fine', clipPeak: 0,
   out: null, orig: null, recording: false, store: [],
   tape: null, eraseMode: 'on', trackSel: 'both', shelf: { s: 3.15e7, c: 20, w: 'rewound' },
+  data: null, baud: 'b1200', magnet: { kind: 'speaker', dist: 0, path: 'place' },
 };
 
 // ---------------------------------------------------------------- params
@@ -102,9 +105,37 @@ $('#file').onchange = async e => {
 };
 $$('#demos button').forEach(b => b.onclick = () => {
   $$('#demos button').forEach(x => x.classList.toggle('on', x === b));
+  state.data = null; $('#dataNote').textContent = ''; $$('#dataChips button').forEach(x => x.classList.remove('on'));
   const names = { band: 'Demo: band', keys: 'Demo: keys', tone: 'Demo: 1 kHz tone, 20 dB under the tape’s maximum', sweep: 'Demo: sweep 20 Hz–20 kHz', silence: 'Demo: silence (listen to the tape)' };
   setSource(demoSound(b.dataset.demo), names[b.dataset.demo]);
 });
+// ---- data to save: framed into blocks, turned into tones, and used as the sound
+function useData(bytes, name, kind, extra = {}) {
+  const scheme = D.SCHEMES[state.baud], fr = D.frame(bytes, name), y = D.modulate(fr.stream, scheme);
+  state.data = { data: bytes, name, kind, scheme, nBlocks: fr.nBlocks, ...extra };
+  setSource([y], `Data: ${name}`);
+  $$('#demos button').forEach(x => x.classList.remove('on'));
+  $('#dataNote').textContent = `${bytes.length} bytes in ${fr.nBlocks - 1} block${fr.nBlocks === 2 ? '' : 's'} (plus a header), ${mmss(y.length / T.FS)} of tape at ${scheme.name}. Record it in step 4; step 5 loads it back.`;
+}
+const MAXDATA = { kcs300: 4096, b1200: 16384 };
+$$('#baudChips button').forEach(b => b.onclick = () => { state.baud = b.dataset.b; $$('#baudChips button').forEach(x => x.classList.toggle('on', x === b)); if (state.data) useData(state.data.data, state.data.name, state.data.kind, state.data.kind === 'image' ? { w: state.data.w, h: state.data.h } : {}); });
+$$('#dataChips button').forEach(b => b.onclick = () => {
+  $$('#dataChips button').forEach(x => x.classList.toggle('on', x === b));
+  $('#msgBox').hidden = b.dataset.d !== 'text';
+  if (b.dataset.d === 'basic') useData(new TextEncoder().encode(D.basicListing()), 'DEMO.BAS', 'text');
+  if (b.dataset.d === 'picture') { const pic = D.picture(); useData(pic.px, 'PICTURE.RAW', 'image', { w: pic.w, h: pic.h }); }
+  if (b.dataset.d === 'file') $('#dataFile').click();
+});
+$('#msgGo').onclick = () => useData(new TextEncoder().encode($('#msg').value), 'MESSAGE.TXT', 'text');
+$('#dataFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  let bytes = new Uint8Array(await f.arrayBuffer()); const max = MAXDATA[state.baud];
+  const cut = bytes.length > max; if (cut) bytes = bytes.slice(0, max);
+  const isText = /\.(txt|bas|md|csv|json|js|html|py)$/i.test(f.name);
+  useData(bytes, f.name, isText ? 'text' : 'binary');
+  if (cut) $('#dataNote').textContent += ` (only the first ${max / 1024} KB: tape is slow)`;
+};
+
 $('#mic').onclick = async () => {
   if (mic.active) {
     const chs = mic.stop();
@@ -305,7 +336,7 @@ function afterTapeChange(note, scroll = true) {
   drawSpectra();
   $('#dlnote').textContent = pk > 1 ? `The tape's output peaks at ${(20 * Math.log10(pk)).toFixed(1)} dBFS; the WAV is scaled down to fit.` : '';
   if (note) { tape.log.push(note); $('#lifeNote').textContent = note; }
-  updateTapePanel(); unlock();
+  updateTapePanel(); unlock(); loadData();
   if (scroll) $('#s5').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 $('#go').onclick = async () => {
@@ -315,10 +346,49 @@ $('#go').onclick = async () => {
   const chs = tapeChannels(sel, tape), start = Math.min(+$('#tapePos').value, tape.seconds);
   const erase = state.eraseMode !== 'off', eraseLevel = state.eraseMode === 'worn' ? 0.8 : null;
   tape.addRecord(chs, start, pe, { erase, eraseLevel });
+  if (state.data) tape.data = { ...state.data, start };
   const tr = tape.tracks === 1 ? '' : state.trackSel === 'both' ? '' : state.trackSel === '0' ? ', left track only' : ', right track only';
   const ok = await renderTape(`Recording ${mmss(sel[0].length / T.FS)} onto ${tape.fmt.name}`);
   if (ok) afterTapeChange(`${state.srcName}: ${mmss(start)}–${mmss(start + sel[0].length / T.FS)}${tr}, erase head ${state.eraseMode}, level ${pe.levelDb >= 0 ? '+' : ''}${pe.levelDb} dB, bias ${state.biasDb >= 0 ? '+' : ''}${state.biasDb} dB.`);
 };
+
+// ---- LOAD: decode what the tape now plays back
+const esc = c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c] || c);
+function loadData() {
+  const t = state.tape, job = t && t.data;
+  $('#dataPanel').hidden = !job;
+  if (!job) return;
+  const s0 = Math.round(job.start * T.FS), L = state.out[0], R = state.out[1], n = L.length - s0;
+  if (n <= 0) return;
+  const y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = 0.5 * (L[s0 + i] + R[s0 + i]);   // a mono player sums the tracks
+  const r = D.readBack(y, job);
+  const ok = r.blocks.filter(b => b === 'ok').length, bad = r.blocks.length - ok;
+  $('#dataSummary').innerHTML = bad === 0 && r.wrong === 0 ? `<b>OK</b> · ${job.name} loaded: ${r.blocks.length} blocks, ${job.data.length} bytes, no errors.`
+    : `<b>?LOAD ERROR</b> · ${bad} of ${r.blocks.length} blocks failed (${r.blocks.filter(b => b === 'crc').length} bad checksum, ${r.blocks.filter(b => b === 'missing').length} not found) · ${r.wrong} of ${job.data.length} bytes wrong · ${r.framing} framing errors`;
+  $('#blockMap').innerHTML = r.blocks.map((b, i) => `<span class="${b}" title="${i ? 'block ' + i : 'header'}: ${b}"></span>`).join('');
+  const img = job.kind === 'image';
+  $('#dataImg').hidden = $('#dataImgOrig').hidden = !img; $('#dataOut').hidden = img;
+  if (img) {
+    for (const [cv, px] of [[$('#dataImg'), r.out], [$('#dataImgOrig'), job.data]]) {
+      cv.width = job.w; cv.height = job.h; const g = cv.getContext('2d'), im = g.createImageData(job.w, job.h);
+      for (let i = 0; i < job.w * job.h; i++) { const v = px[i]; im.data[4 * i] = v * 0.45; im.data[4 * i + 1] = v; im.data[4 * i + 2] = v * 0.62; im.data[4 * i + 3] = 255; }
+      g.putImageData(im, 0, 0);
+    }
+    $('#dataImg').title = 'as loaded'; $('#dataImgOrig').title = 'as saved';
+  } else if (job.kind === 'text') {
+    let html = '';
+    for (let i = 0; i < r.out.length; i++) {
+      const v = r.out[i], ch = v === 10 ? '\n' : v >= 32 && v < 127 ? String.fromCharCode(v) : '▒';
+      html += r.bad[i] ? `<span class="bad">${ch === '\n' ? '↵\n' : esc(ch)}</span>` : esc(ch);
+    }
+    $('#dataOut').innerHTML = html;
+  } else {
+    let html = ''; const n2 = Math.min(r.out.length, 1024);
+    for (let i = 0; i < n2; i++) { const hx = r.out[i].toString(16).padStart(2, '0'); html += (i % 16 === 0 ? (i ? '\n' : '') + i.toString(16).padStart(4, '0') + '  ' : '') + (r.bad[i] ? `<span class="bad">${hx}</span>` : hx) + ' '; }
+    $('#dataOut').innerHTML = html + (r.out.length > n2 ? `\n… ${r.out.length - n2} more bytes` : '');
+  }
+}
+$('#loadData').onclick = loadData;
 
 // ---------------------------------------------------------------- step 6: the life of the tape
 const pick = (sel, key, val) => $$(sel + ' button').forEach(b => b.classList.toggle('on', b.dataset[key] === String(val)));
@@ -348,6 +418,27 @@ $('#dub').onclick = async () => {
   state.tape = fresh;
   if (await renderTape(`Dubbing to generation ${fresh.generation}`)) afterTapeChange(null);
 };
+// ---- a magnet near the reel
+function magnetNote() {
+  const mg = state.magnet, M = G.MAGNETS[mg.kind], t = state.tape;
+  const p = t ? t.p : state.p, fmt = t ? t.fmt : state.fmt, len = t ? t.cells / T.FS * p.V : 1;
+  const f = G.fieldAlongTape(p, fmt, mg.kind, mg.dist / 1000, 0, Math.min(len, 20), t ? t.rewound !== false : true, 'place', 5e-4);
+  const kA = f.peak * G.HK_FERRIC / 1000, rel = f.peak / p.hkMed;
+  $('#magNote').textContent = `${M.name}: ${M.note}. Set down ${mg.dist} mm from the ${fmt.group === 'Reel to reel' ? 'reel flange' : 'shell'}, about ${kA.toFixed(1)} kA/m reaches the nearest tape: ${rel.toFixed(2)}× this tape's median switching field. ` +
+    (rel < 0.35 ? 'Too weak to flip any particle.' : rel < 0.8 ? 'Enough to flip the softest particles.' : rel < 1.5 ? 'Flips a good share of them: damaged patches.' : 'Strong enough to wipe the nearby wraps.');
+}
+$$('#magChips button').forEach(b => b.onclick = () => { state.magnet.kind = b.dataset.mag; pick('#magChips', 'mag', b.dataset.mag); magnetNote(); });
+$$('#magMove button').forEach(b => b.onclick = () => { state.magnet.path = b.dataset.mv; pick('#magMove', 'mv', b.dataset.mv); });
+$('#magDist').oninput = () => { state.magnet.dist = +$('#magDist').value; $('#magDistV').textContent = `${state.magnet.dist} mm`; magnetNote(); };
+$('#magGo').onclick = async () => {
+  const t = state.tape; if (!t) return;
+  player.stop();
+  const mg = state.magnet, peaks = t.addMagnet(mg.kind, mg.dist / 1000, mg.path);
+  if (await renderTape(`${G.MAGNETS[mg.kind].name} ${mg.path === 'wave' ? 'waved past' : 'set down'}`))
+    afterTapeChange(`${G.MAGNETS[mg.kind].name} ${mg.path === 'wave' ? 'waved past' : 'set down and lifted off'} ${mg.dist} mm from the ${t.fmt.group === 'Reel to reel' ? 'reel' : 'cassette'}: up to ${(Math.max(...peaks) * G.HK_FERRIC / 1000).toFixed(1)} kA/m at the tape.`);
+};
+pick('#magChips', 'mag', state.magnet.kind); pick('#magMove', 'mv', state.magnet.path);
+
 $('#bulk').onclick = async () => {
   const t = state.tape; if (!t) return;
   player.stop(); t.addBulkErase();
@@ -530,5 +621,6 @@ loadFormat(state.fmt);
 syncGuided();
 unlock();
 updateTapePanel();
+magnetNote();
 measureBiasCurve();
 window.addEventListener('resize', () => { if (state.store.length) stripe($('#stripe'), state.store, state.stripeL, true); if (state.src) drawWave($('#srcwave'), state.src, state.start, state.len); drawBiasCurve(); if (state.out) { drawWave($('#outwave'), state.out, 0, null, '#ffb347'); drawSpectra(); } });

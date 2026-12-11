@@ -36,6 +36,7 @@ const IPS = 0.0254;
 export const FORMATS = [
   {
     id: 'reel15', name: 'Studio reel, 15 ips', group: 'Reel to reel',
+    tapeW: 6.35e-3, trackZ: [1.6e-3, -1.6e-3], faceGap: 2e-3,
     base: 37e-6, hubR: 0.05, reelR: 0.13, defectsPerM: 0.02, gErase: 30e-6,
     blurb: '¼-inch tape, two tracks, running at 38 cm a second past wide-gap studio heads. The reference sound.',
     V: 15 * IPS, track: 2.0e-3, thick: 12e-6, gRec: 5e-6, dRec: 0.2e-6, gPb: 3e-6, dPb: 0.3e-6, headLen: 9.5e-3,
@@ -44,6 +45,7 @@ export const FORMATS = [
   },
   {
     id: 'reel75', name: 'Home reel, 7½ ips', group: 'Reel to reel',
+    tapeW: 6.35e-3, trackZ: [2.4e-3, 0.8e-3], faceGap: 2e-3,
     base: 25e-6, hubR: 0.03, reelR: 0.085, defectsPerM: 0.05, gErase: 25e-6,
     blurb: '¼-inch tape, four tracks (two each way) at 19 cm a second. Warm, quiet, a little less top.',
     V: 7.5 * IPS, track: 1.0e-3, thick: 9e-6, gRec: 5e-6, dRec: 0.25e-6, gPb: 2e-6, dPb: 0.4e-6, headLen: 7e-3,
@@ -51,6 +53,7 @@ export const FORMATS = [
   },
   {
     id: 'reel375', name: 'Home reel, 3¾ ips', group: 'Reel to reel',
+    tapeW: 6.35e-3, trackZ: [2.4e-3, 0.8e-3], faceGap: 2e-3,
     base: 25e-6, hubR: 0.03, reelR: 0.085, defectsPerM: 0.05, gErase: 25e-6,
     blurb: 'The same tape at half the speed: twice as much on a reel, wavelengths half as long, highs roll off early.',
     V: 3.75 * IPS, track: 1.0e-3, thick: 9e-6, gRec: 5e-6, dRec: 0.25e-6, gPb: 2e-6, dPb: 0.4e-6, headLen: 7e-3,
@@ -58,6 +61,7 @@ export const FORMATS = [
   },
   {
     id: 'cass1', name: 'Cassette, Type I', group: 'Cassette',
+    tapeW: 3.81e-3, trackZ: [1.4e-3, 0.5e-3], faceGap: 4e-3,
     base: 12e-6, hubR: 0.011, reelR: 0.026, defectsPerM: 0.3, gErase: 15e-6,
     blurb: 'Ferric oxide in a cassette shell: 0.6 mm tracks at 4.76 cm a second. Hiss, soft highs, easy saturation.',
     V: 0.0476, track: 0.6e-3, thick: 5e-6, gRec: 2e-6, dRec: 0.15e-6, gPb: 1e-6, dPb: 0.15e-6, headLen: 1.2e-3,
@@ -65,6 +69,7 @@ export const FORMATS = [
   },
   {
     id: 'cass2', name: 'Cassette, Type II', group: 'Cassette',
+    tapeW: 3.81e-3, trackZ: [1.4e-3, 0.5e-3], faceGap: 4e-3,
     base: 12e-6, hubR: 0.011, reelR: 0.026, defectsPerM: 0.3, gErase: 15e-6,
     blurb: 'Chromium dioxide: higher coercivity, more bias, 70 µs playback EQ, so less hiss and brighter highs.',
     V: 0.0476, track: 0.6e-3, thick: 4.5e-6, gRec: 2e-6, dRec: 0.15e-6, gPb: 1e-6, dPb: 0.15e-6, headLen: 1.2e-3,
@@ -72,6 +77,7 @@ export const FORMATS = [
   },
   {
     id: 'cass4', name: 'Cassette, Type IV', group: 'Cassette',
+    tapeW: 3.81e-3, trackZ: [1.4e-3, 0.5e-3], faceGap: 4e-3,
     base: 12e-6, hubR: 0.011, reelR: 0.026, defectsPerM: 0.3, gErase: 15e-6,
     blurb: 'Metal particle: very high coercivity and remanence. Needs a lot of bias; the most headroom a cassette has.',
     V: 0.0476, track: 0.6e-3, thick: 3.5e-6, gRec: 2e-6, dRec: 0.15e-6, gPb: 1e-6, dPb: 0.15e-6, headLen: 1.2e-3,
@@ -79,6 +85,7 @@ export const FORMATS = [
   },
   {
     id: 'super8', name: 'Super 8 sound stripe', group: 'Film',
+    tapeW: 8e-3, trackZ: [3.5e-3], faceGap: 3e-3,
     base: 130e-6, hubR: 0.02, reelR: 0.06, defectsPerM: 0.5, gErase: 15e-6,
     blurb: 'A 0.8 mm magnetic stripe on the edge of the film, at 7.6 cm a second, with the camera’s automatic level.',
     V: 0.0761, track: 0.8e-3, thick: 8e-6, gRec: 2e-6, dRec: 0.3e-6, gPb: 1.2e-6, dPb: 1.0e-6, headLen: 0, lowCut: 40,
@@ -87,6 +94,7 @@ export const FORMATS = [
   },
   {
     id: 'dictation', name: 'Dictation microcassette', group: 'Dictation',
+    tapeW: 3.81e-3, trackZ: [1.0e-3], faceGap: 2.5e-3,
     base: 6e-6, hubR: 0.005, reelR: 0.012, defectsPerM: 0.5, gErase: 10e-6,
     blurb: 'A tiny mono track crawling at 2.4 cm a second, made for speech: narrow band, wobbly, noisy, with automatic level.',
     V: 0.024, track: 0.5e-3, thick: 4e-6, gRec: 1.5e-6, dRec: 0.5e-6, gPb: 1.5e-6, dPb: 0.6e-6, headLen: 1.0e-3,
@@ -624,7 +632,7 @@ const hashU = (a, b, c) => (hash32(a, b, c) + 0.5) / 4294967296;
 const gaussH = (a, b, c) => Math.sqrt(-2 * Math.log(hashU(a, b, c))) * Math.cos(2 * Math.PI * hashU(a, b, c ^ 0x5bd1e995));
 
 export function recordTape(m, p, passes, j0, count, tapeSeed = 1) {
-  const { L, B, LB, M, G, xmin, dxg, lnS, lnSmax, SG, cosb, Ftab, FZ, FN, lnHk, sigHk, lnRerase } = m;
+  const { L, B, LB, M, G, xmin, dxg, lnS, lnSmax, SG, cosb, sinb, Ftab, FZ, FN, lnHk, sigHk, lnRerase } = m;
   const out = new Float32Array(count * L);
   const V = p.V, zoneT = m.zone / V, zoneCells = Math.ceil(zoneT * FS) + 3;
   const nEff = m.nStrat / Math.max(1, p.clump), mod = p.modNoise;
@@ -635,7 +643,7 @@ export function recordTape(m, p, passes, j0, count, tapeSeed = 1) {
   const rmax = new Float64Array(LB), Fp = new Float64Array(LB), mm = new Float64Array(LB), done = new Uint8Array(LB), wt = new Float64Array(LB);
 
   const mB = new Float64Array(LB), vA = new Float64Array(LB);
-  const ns = p.biasPair === false ? 1 : 2;
+  const ns = p.biasPair === false ? 1 : 2, hFloor = Math.exp(lnHk - 6.5 * sigHk);
   for (let c = 0; c < count; c++) {
     const j = j0 + c;
     const jit = p.jitter ? hashU(j, tapeSeed, 17) - 0.5 : 0;
@@ -648,6 +656,31 @@ export function recordTape(m, p, passes, j0, count, tapeSeed = 1) {
         const ps = passes[pi];
         if (ps.kind === 'bulk') { remaining = 0; if (!key) key = ps.id; break; }
         if (j < ps.cell0 - zoneCells || j >= ps.cell0 + ps.n + zoneCells) continue;
+        if (ps.kind === 'magnet') {
+          // a magnet set down near the reel (or waved past): at each position along its path the static field reaches each
+          // particle through its astroid and leaves it pointing along the field's component on its easy axis
+          const g = (j / FS) * V / ps.step - ps.gStart;
+          if (g < 0 || g >= ps.nl - 1) continue;
+          const i0 = g | 0, fr = g - i0;
+          for (let k = ps.K - 1; k >= 0 && remaining > 0; k--) {
+            const o = k * ps.nl + i0;
+            const hl = ps.hl[o] + fr * (ps.hl[o + 1] - ps.hl[o]), hd = ps.hd[o] + fr * (ps.hd[o + 1] - ps.hd[o]), ht = ps.ht[o] + fr * (ps.ht[o + 1] - ps.ht[o]);
+            if (Math.hypot(hl, hd, ht) < hFloor) continue;
+            if (!key) key = ps.id;
+            for (let lb = 0; lb < LB; lb++) {
+              if (done[lb]) continue;
+              const b = lb % B, al = hl * cosb[b] + hd * sinb[b], pin = -hl * sinb[b] + hd * cosb[b], pe = Math.sqrt(pin * pin + ht * ht);
+              const aa = Math.abs(al), S = ((aa > 0 ? Math.exp(Math.log(aa) * 2 / 3) : 0) + (pe > 0 ? Math.exp(Math.log(pe) * 2 / 3) : 0)) ** 1.5;
+              if (S <= 0) continue;
+              const lnr = Math.log(S);
+              if (lnr <= rmax[lb]) continue;
+              const Fi = Fz(lnr);
+              mm[lb] += wt[lb] * (al >= 0 ? 1 : -1) * (Fi - Fp[lb]); Fp[lb] = Fi; rmax[lb] = lnr;
+              if (lnr >= lnTop) { done[lb] = 1; remaining--; }
+            }
+          }
+          continue;
+        }
         if (ps.kind === 'shelf') {
           // a stretch on the shelf: a random fraction phi of the particles not yet claimed by a newer pass forgot their state and
           // lined up with the neighbouring wraps' field; the rest carry on back to whatever recorded them

@@ -1,5 +1,6 @@
 // A tape you keep: its history of passes, rendered by the workers, plus what happens to it on the shelf and in the machine.
 import * as T from './tape-core.js';
+import * as G from './magnet.js';
 
 const FIR = 8192, CHUNK = 16384;
 let seedCounter = (Date.now() % 100000) | 0;
@@ -50,6 +51,16 @@ export class Tape {
     });
     return phi;
   }
+  // a magnet set down on the cassette or reel (or waved past it), given as a pass with the field along the take
+  addMagnet(kind, dist, path) {
+    const lengthM = this.cells / T.FS * this.p.V, peaks = [];
+    this.passes.forEach((ps, t) => {
+      const f = G.fieldAlongTape(this.p, this.fmt, kind, dist, t, lengthM, this.rewound !== false, path);
+      ps.push({ kind: 'magnet', K: f.K, n: f.n, step: f.step, hl: f.hl, hd: f.hd, ht: f.ht, id: this.nextId++ });
+      peaks.push(f.peak);
+    });
+    return peaks;
+  }
   addBulkErase() { for (const ps of this.passes) ps.push({ kind: 'bulk', id: this.nextId++ }); for (const o of this.orig) o.fill(0); }
   // the tape's full read-out (flux, before playback electronics), re-rendered from its whole history
   async render(pool, sim, { onProgress, onVis } = {}) {
@@ -65,6 +76,13 @@ export class Tape {
           if (ps.kind === 'bulk') { sl.length = 0; transfer.length = 0; sl.push({ kind: 'bulk', id: ps.id }); continue; }
           if (ps.cell0 + ps.n < lo || ps.cell0 > hi) continue;
           if (ps.kind === 'erase') { sl.push({ kind: 'erase', cell0: ps.cell0, n: ps.n, id: ps.id, level: ps.level }); continue; }
+          if (ps.kind === 'magnet') {
+            const x0 = lo / T.FS * this.p.V, x1 = hi / T.FS * this.p.V, i0 = Math.max(0, Math.floor(x0 / ps.step) - 1), i1 = Math.min(ps.n - 1, Math.ceil(x1 / ps.step) + 1);
+            if (i1 <= i0) continue;
+            const nl = i1 - i0 + 1, pick = a => { const o = new Float32Array(ps.K * nl); for (let k = 0; k < ps.K; k++) o.set(a.subarray(k * ps.n + i0, k * ps.n + i0 + nl), k * nl); return o; };
+            const hl = pick(ps.hl), hd = pick(ps.hd), ht = pick(ps.ht);
+            sl.push({ kind: 'magnet', K: ps.K, nl, step: ps.step, gStart: i0, hl, hd, ht, id: ps.id }); transfer.push(hl.buffer, hd.buffer, ht.buffer); continue;
+          }
           if (ps.kind === 'shelf') {
             const s0 = Math.max(0, lo - 2), s1 = Math.min(ps.n, hi + 2), f = ps.f.slice(s0, s1);
             sl.push({ kind: 'shelf', cell0: ps.cell0, n: ps.n, phi: ps.phi, f, fStart: s0, id: ps.id }); transfer.push(f.buffer); continue;
@@ -95,7 +113,7 @@ export class Tape {
       let z = T.dropouts(y, p, dfx);   // flaws lift the tape off the playback head too (shelf time is already in the read-out)
       z = T.applyEmphasis(z, pe.emph, true);
       const g = pe.outGain || 1; for (let i = 0; i < z.length; i++) z[i] *= g;
-      if (pe.transport && pe.wrms > 0) z = T.transport(z, { ...pe, V: p.V }, this.seed + 31 * t + this.plays);
+      if (pe.transport && pe.wrms > 0) z = T.transport(z, { ...pe, V: p.V }, this.seed + this.plays);   // one capstan: both tracks share the same wow and flutter
       return z;
     });
   }

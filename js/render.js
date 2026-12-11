@@ -76,7 +76,7 @@ export async function recordToTape(pool, channels, p, { onProgress, onVis } = {}
     let z = T.applyEmphasis(y, p.emph, true);
     const g = p.outGain || 1;
     for (let i = 0; i < z.length; i++) z[i] *= g;
-    if (p.transport && p.wrms > 0) z = T.transport(z, p, p.seed + 31 * ch);
+    if (p.transport && p.wrms > 0) z = T.transport(z, p, p.seed);   // one capstan for all tracks
     return z;
   });
 }
