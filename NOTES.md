@@ -192,6 +192,46 @@ An optional, much slower particle model (a workshop setting). The fast model sta
   writing, no head slightly off-track, no tunnel erase, and writing over old data leaves no trace of it (measured residue
   below −60 dB), where a real drive leaves −30 dB or so. No wear, no dust under the head, no speed drift with temperature.
 
+## The disk computer (js/dm/)
+
+- A 1983-style 6502 home computer with a 5¼-inch drive in slot 6 and a 3½-inch drive in slot 5.
+- BASIC (`basic2.js`) is new code in the 1978 floating-point dialect: the same one-byte tokens, so a saved program is the
+  bytes that machine kept from 0801h; keywords are found anywhere in a line, so a variable cannot contain one; two
+  significant letters in a name; nine-digit numbers printed that machine's way; its error messages; ONERR GOTO and
+  RESUME; GR, PLOT, HLIN, VLIN, SCRN, HGR, HGR2, HPLOT; the usual PEEKs, POKEs and CALLs for the keyboard latch, the
+  speaker, the cursor and clearing. Not there: machine code (any other CALL does nothing), shape tables, the cassette
+  commands, and high-resolution colour by column (a dot here is whatever colour it was plotted in).
+- Disk commands are the 1983 system's: CATALOG, PREFIX, LOAD, SAVE, RUN name, DELETE, RENAME, LOCK, UNLOCK, with `,S6` or
+  `,S5` to pick the drive, and from a program as a PRINT line starting with CHR$(4). FORMAT is this machine's own. A
+  program called STARTUP runs when the computer is reset.
+- The filing system (`volume.js`) is that system's block layout: a volume directory from block 2, a free-block map, files
+  as one block (seedling) or an index block and its data (sapling); tree files can be read. No subdirectories. A 5¼-inch
+  block is two sectors, in that system's interleave. Images go in and out as .po (block order); .dsk in the older sector
+  order is recognised going in.
+- Recording (`gcr.js`): group code. A bit cell (eight engine cells) holds a reversal or not; no more than two empty cells
+  in a row; a disk byte starts with a 1 and the reader frames bytes by shifting until its top bit is set; ten-bit sync
+  bytes bring a reader into step. Six data bits to a disk byte.
+- 5¼-inch, 140K: the single-density disk's coating, tracks and speed; 4 µs bit cells; 16 sectors of 256 bytes, each an
+  address field (4-and-4 coded, never rewritten) and a data field (342 six-bit values and a checksum). A track uses
+  49,504 of its 50,000 bit cells. Pulse heights come out 0.96 on track 0, 0.76 on 17, 0.59 on 34.
+- 3½-inch, 800K: 80 tracks a side at 135 to the inch, two sides (the upper side's tracks 1.5 mm nearer the centre), a
+  650 Oe oxide 1.9 µm thick under a 1.2 µm gap, 2 µs bit cells. Five speed zones of 16 tracks (395, 429, 472, 526,
+  588 rpm; 12 down to 8 sectors of 512 bytes), which keeps the shortest spacing between reversals near 3 µm everywhere:
+  pulse heights 1.00 outermost, 0.82 innermost. The sector coding follows the period scheme's structure (the same 64
+  disk bytes, 12 tag bytes, three running checksums that feed one another) but has not been checked byte for byte
+  against a real drive, so flux written here is for this drive only.
+- The drives (`gdrive.js`): the 5¼-inch one has no track-0 sensor (forty steps outward against the stop before the first
+  read, and again after two failed reads) and no index hole (a format starts wherever the head is, so sectors on
+  neighbouring tracks do not line up; it shows in the picture). The 3½-inch one steps faster, switches heads in no
+  time, and waits 150 ms for the motor when it crosses a zone. Measured: formatting a new 5¼-inch disk takes 20 s of
+  drive time; loading the 3,100-byte test program takes 0.5 s from the 3½-inch disk.
+- Magnets (`validation/gcrtest.mjs magnet`; sectors lost on three tracks, or three tracks a side): a fridge magnet on the
+  cover costs the 5¼-inch disk 12 of 48 sectors and the 3½-inch disk none (its shell keeps the magnet 1.4 mm off, where
+  the striped field is down to 13 kA/m against particles that switch at 52). Small neodymium on the cover: 6 of 48 and
+  12 of 60; 10 mm off: 3 and 0. Speaker magnet on the cover: 18 of 48 and 32 of 60. Magnetised screwdriver: none.
+- Not modelled: half tracks (the stepper moves whole tracks), the edges of a track, write precompensation, the
+  5¼-inch drive's analogue read amplifier in any detail (it shares the single-density drive's peak detector).
+
 ## Assumed values
 
 Head gaps, spacings, coating thicknesses, particle sizes and packing fractions are typical figures, not measurements. The alignment

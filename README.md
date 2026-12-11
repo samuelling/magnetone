@@ -16,6 +16,10 @@ the microphone is on only while recording.
 - `validation/` — the comparison with the Python prototype and the calibration scripts; see its README
 - `NOTES.md` — model notes, assumptions and what's next
 
+## The disk computer
+
+A fourth view, *Disk computer*: a 1983-style 6502 home computer with two drives, a 5¼-inch one (140K) and a 3½-inch one (800K). Its BASIC is new code in the 1978 floating-point dialect (the same tokens, so saved programs are the bytes that machine kept), with 40-column text, low- and high-resolution graphics, and the 1983 disk commands (`CATALOG`, `LOAD NAME`, `SAVE NAME`, `RUN NAME`, `DELETE`, `RENAME`, `LOCK`; `FORMAT` is this machine's own). Both disks are particle-modelled and group-coded: no clock on the disk, six data bits in each eight-bit disk byte. The 5¼-inch drive finds track 0 by knocking its head against the stop; the 3½-inch drive has two heads and changes speed in five zones. Disk images (.po, .dsk, 800K .2mg) go in and out. It comes with hangman, a kaleidoscope and a moiré pattern, all new.
+
 ## The disk drive
 
 The tape computer has a 5¼-inch single-density disk drive (35 tracks, 10 sectors of 256 bytes, FM). The disk's coating is particle-modelled like the tapes: unoriented needles, saturation recording, read back through a peak detector, data separator and CRC. Nothing is known about a track until the drive reads it, and the page shows the surface as far as it has been read. `DIR`, `LOAD`, `SAVE`, `RUN "NAME"`, `KILL`, `FREE`, `FORMAT`; magnets; .dsk images in and out.

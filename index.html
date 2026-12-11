@@ -18,6 +18,7 @@
     <button data-mode="guided" class="on" role="tab">Guided</button>
     <button data-mode="workshop" role="tab">Advanced workshop</button>
     <button data-mode="computer" role="tab">Tape computer</button>
+    <button data-mode="diskcomp" role="tab">Disk computer</button>
   </nav>
 </header>
 
@@ -164,6 +165,62 @@
   </div>
 </main>
 
+<main id="diskcomp" hidden>
+  <section class="rig">
+    <div class="monitor">
+      <div class="bezel"><canvas id="crt2" class="crtc" aria-label="The disk computer's screen"></canvas></div>
+      <div class="monbar"><span class="dymo">MONITOR</span>
+        <div class="chips" id="monChips"><button data-m="colour" class="on">Colour</button><button data-m="green">Green</button></div>
+        <div class="chips" id="speed2"><button data-s="1" class="on">1×</button><button data-s="4">4×</button></div>
+        <button class="btn small" id="dmReset">Reset</button></div>
+    </div>
+    <div class="kbd" id="kbd2" aria-label="Keyboard"></div>
+    <div class="side">
+      <div class="guide" id="guide2">
+        <b>Getting started</b>
+        <ol>
+          <li>Tap <button class="btn small" id="gGames">Games disk</button>. The 5¼-inch drive knocks its head back to track 0, reads the disk and shows a menu.</li>
+          <li>Press <b>1</b> for hangman. <b>Esc</b> (or Ctrl-C) stops a program.</li>
+          <li>At the <code>]</code> prompt try <code>CATALOG</code>, <code>LOAD MOIRE</code>, <code>LIST</code>, <code>RUN</code>.</li>
+        </ol>
+      </div>
+      <div class="deck drive" id="drv525">
+        <div class="deckhead"><span class="dymo">5¼-INCH DRIVE · SLOT 6</span><span class="lamp" title="Drive in use"></span><span class="counter">T??</span></div>
+        <canvas class="diskmap" aria-label="The 5¼-inch disk's surface, as far as the drive has read it"></canvas>
+        <div class="decklabel"></div>
+        <div class="row wrap drivebtns"><button class="btn small" data-a="eject">Eject</button><button class="btn small" data-a="scan">Read the whole surface</button><button class="btn small" data-a="protect">Write-protect: off</button></div>
+        <p class="hint"></p>
+      </div>
+      <div class="deck drive" id="drv35">
+        <div class="deckhead"><span class="dymo">3½-INCH DRIVE · SLOT 5</span><span class="lamp" title="Drive in use"></span><span class="counter">T00</span></div>
+        <canvas class="diskmap small" aria-label="The 3½-inch disk's surface, as far as the drive has read it"></canvas>
+        <div class="row" style="justify-content:center;margin-bottom:4px"><div class="chips" id="sideChips"><button data-side="0" class="on">Side A (under)</button><button data-side="1">Side B (top)</button></div></div>
+        <div class="decklabel"></div>
+        <div class="row wrap drivebtns"><button class="btn small" data-a="eject">Eject</button><button class="btn small" data-a="scan">Read the whole surface</button><button class="btn small" data-a="protect">Write-protect: off</button></div>
+        <p class="hint"></p>
+      </div>
+      <div class="row"><button class="btn small on" id="dmSound">Drive sounds</button></div>
+    </div>
+  </section>
+  <section class="step open shelfbox">
+    <h2><span class="lbltext">Disks</span></h2>
+    <div class="body">
+      <h3 class="sub">5¼-inch, 140K (slot 6)</h3>
+      <div class="row wrap"><button class="btn primary" id="q5Games">Games disk</button><button class="btn" id="q5Empty">Formatted, empty disk</button><button class="btn" id="q5Raw">Brand-new disk (not formatted)</button><button class="btn small" id="q5Save">Save as an image</button></div>
+      <h3 class="sub">3½-inch, 800K (slot 5)</h3>
+      <div class="row wrap"><button class="btn primary" id="q3Games">Games disk</button><button class="btn" id="q3Empty">Formatted, empty disk</button><button class="btn" id="q3Raw">Brand-new disk (not formatted)</button><button class="btn small" id="q3Save">Save as an image</button></div>
+      <div class="row wrap" style="margin-top:10px"><label class="btn file">Open a disk image (.po, .dsk, .2mg)<input type="file" id="qOpen" accept=".po,.dsk,.do,.2mg,.hdv,.PO,.DSK,.DO,.2MG" hidden></label></div>
+      <p class="hint" id="qImgNote"></p>
+      <p class="hint"><b>Commands:</b> <code>CATALOG</code> lists a disk; <code>LOAD NAME</code>, <code>RUN NAME</code> and <code>SAVE NAME</code> (no quotes); <code>DELETE NAME</code>, <code>RENAME OLD,NEW</code>, <code>LOCK NAME</code>, <code>UNLOCK NAME</code>; <code>FORMAT NAME</code> prepares a new disk and wipes an old one.
+        Add <code>,S6</code> for the 5¼-inch drive or <code>,S5</code> for the 3½-inch one (<code>CATALOG,S5</code>); the choice sticks until you change it. A disk with a program called STARTUP runs it when the computer is reset.</p>
+      <p class="hint">Both disks are particle-modelled. The pictures are to scale with each other and show only what a drive has read so far: brighter where the signal is stronger, greener where the flux reversals come closer together. The 5¼-inch disk has no index hole, so each track starts wherever the head happened to be when it was formatted. The 3½-inch drive slows down as the head moves outward (the counter shows its speed), so every track holds bits of about the same length.</p>
+      <h3 class="sub">A magnet on a disk</h3>
+      <div class="chips" id="qMag"><button data-kmag="fridge">Fridge magnet</button><button data-kmag="screwdriver">Screwdriver</button><button data-kmag="neodisc">Small neodymium</button><button data-kmag="speaker">Speaker magnet</button></div>
+      <div class="row wrap sliders" style="margin-top:6px"><label>Gap to the disk's cover <input type="range" id="qMagDist" min="0" max="40" step="1" value="0"> <output id="qMagDistV">touching</output></label></div>
+      <p class="hint" id="qMagNote">Pick a magnet, then tap a disk where you want to set it down.</p>
+    </div>
+  </section>
+</main>
 <main id="computer" hidden>
   <section class="rig">
     <div class="monitor">
@@ -329,6 +386,9 @@
     <h4>The disk drive</h4>
     <p>The tape computer’s drive takes 5¼-inch single-density disks: 35 circular tracks, each cut into 10 sectors of 256 bytes. The coating is the same kind of particle as tape, with two changes. The needles point every which way in the plane, because a disk has to read the same all the way round. And there is no bias: the head’s current is simply full one way or full the other, and the data is in where it reverses. A 0 is one reversal per bit, a 1 is two (FM). Reading turns each reversal into a voltage pulse; a peak detector times the pulses, a data separator sorts short gaps from long ones, and a checksum on every sector says whether the bytes can be trusted. The inner tracks are shorter, so their pulses crowd together and come back weaker.</p>
     <p>As with tape, a disk is kept as its history of writes, and nothing about a track is worked out until the drive reads it. The picture of the disk is the drive’s own view: tracks fill in as they are read, brighter where the signal is stronger. A magnet set on the jacket is one more entry in the history. What isn’t modelled is the track’s edges: each track is a single line of particles as wide as the head, so writing over old data leaves no ghost of it here, where a real drive leaves a faint one.</p>
+    <h4>The disk computer</h4>
+    <p>A 1983-style 6502 machine with two drives. Its disks drop the clock altogether. A bit cell either has a flux reversal or it doesn’t, and the code never leaves more than two cells empty in a row, so the drive keeps time from the reversals themselves; six bits of data ride in every eight-bit disk byte, where FM managed four. The reader has no idea where a byte starts until it has run over a stretch of ten-bit “sync” bytes, which pull it into step however it began.</p>
+    <p>The 5¼-inch drive is as simple as a drive gets. It has no sensor for track 0, so the computer steps the head outward forty times and lets it rattle against the stop; it has no index hole, so every track begins wherever the head happened to be when the disk was formatted. The 3½-inch disk has a harder, finer oxide under a narrower head gap, twice as many tracks to the inch, and two sides. An outer track is longer than an inner one, so that drive turns more slowly as the head moves outward (five speeds, 395 to 588 rpm) and writes more sectors there: every track holds bits of about the same length, and the signal stays nearly the same strength across the disk instead of fading toward the centre as it does on the 5¼-inch one.</p>
     <h4>Alignment</h4>
     <p>Each format is aligned as a technician would: bias set by the overbias method, then the record EQ’s treble boost set for flat response, and the level set so a
       −6 dBFS sine reaches the tape’s maximum output level (3 % distortion).</p>

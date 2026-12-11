@@ -8,6 +8,7 @@ import { VU, Reels } from './vintage.js';
 import * as D from './data.js';
 import * as G from './magnet.js';
 import { initMachine } from './machine/machine.js';
+import { initDiskMachine } from './dm/machine2.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const pool = new Pool();
@@ -51,13 +52,17 @@ function setMode(mode) {
   $('#guided').hidden = mode !== 'guided';
   $('#workshop').hidden = mode !== 'workshop';
   $('#computer').hidden = mode !== 'computer';
-  $('#s6').hidden = mode === 'computer';
+  $('#diskcomp').hidden = mode !== 'diskcomp';
+  $('#s6').hidden = mode === 'computer' || mode === 'diskcomp';
+  if (mode === 'diskcomp') { machine.hide(); diskMachine.show(); return; }
+  diskMachine.hide();
   if (mode === 'computer') { machine.show(); if (state.tape) machine.returned(state.tape); return; }
   machine.hide();
   if (mode === 'workshop') buildParams(); else syncGuided();
 }
 $$('.modes button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 // the tape computer shares the workers, and can hand its cassette to the lab and take it back
+const diskMachine = initDiskMachine({ pool });
 const machine = initMachine({
   pool,
   lab: {

@@ -112,5 +112,7 @@ reach each particle sets it, so a running maximum of the reach and the switching
 - `basictest.mjs`: the tape computer's BASIC, headless (typing, running, printing, errors).
 - `pulsetape.mjs`: the hangman program as 500-baud pulses through a particle cassette, read back at each volume setting.
 - `disktest.mjs`: the disk drive, headless. `files`: a disk laid down from sectors, then DIR, LOAD, SAVE, overwrite, KILL through the particle engine and the read chain. `format`: a brand-new disk formatted by the drive, flaws included, then used. `magnet`: magnets set on the jacket, and how many sectors survive.
+- `gcrtest.mjs`: the disk computer's two disks. No argument: a formatted track of each, written and read back through the particle engine (sectors recovered, pulse heights, outer to inner). `files525`, `files35`: catalog, load, save, rename, lock, delete through each drive. `format525`, `format35`: a brand-new disk formatted by the drive, then used. `magnet`: magnets against both disks.
+- `basic2test.mjs`: the disk computer's BASIC, headless (expressions, loops, errors, INPUT, graphics, disk commands from the keyboard and from a program).
 - `deeptest.mjs`: the deep model (3-D axes, interacting particles, the coating's own field): limits, convergence, LLG against the astroid, thermal LLG against Néel–Brown, discrete particles against the population formula.
 - `calibrate_deep.mjs`: the deep model's alignment per format (writes `align_deep_<format>.json`, collected into `js/align-deep.js`).

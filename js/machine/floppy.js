@@ -7,32 +7,33 @@ let seedCounter = (Date.now() % 100000) | 0;
 const N = D.NCELL, MARGIN = 96, MAG_A = 1440, KEEP = 12, JACKET = 0.4e-3;
 
 export class Disk {
-  constructor({ label = 'Disk', flawsPerM = 0.03 } = {}) {
-    this.label = label; this.p = D.diskParams(); this.seed = ++seedCounter; this.nextId = 1; this.writeProtect = false;
+  // p: the engine's parameters; another disk format brings its own geometry in them (rOf, ncOf, cellS, secOf, jacket)
+  constructor({ label = 'Disk', flawsPerM = 0.03, p = null } = {}) {
+    this.label = label; this.p = p || D.diskParams(); this.count = this.p.rOf ? this.p.rOf.length : D.TRACKS; this.seed = ++seedCounter; this.nextId = 1; this.writeProtect = false;
     const rand = D.mulberry32(this.seed * 7919 + 13);
-    this.tracks = Array.from({ length: D.TRACKS }, (_, t) => {
-      const g = D.trackGeom(t), flaws = [];
+    this.tracks = Array.from({ length: this.count }, (_, t) => {
+      const g = D.trackGeom(t, this.p), flaws = [], N = g.ncell, nch = N / D.CHUNK;
       let n = 0, pr = Math.exp(-flawsPerM * 2 * Math.PI * g.r), acc = rand(); while (acc > pr) { n++; acc *= rand(); }   // Poisson
       for (let i = 0; i < n; i++) { const len = 200e-6 * Math.exp(0.8 * (rand() * 2 - 1)), c = rand() * N, h = len / g.dx / 2; flaws.push({ c0: c - h, c1: c + h, d: 3e-6 * Math.exp(0.7 * (rand() * 2 - 1)) }); }
-      return { t, passes: [], e: null, valid: new Uint8Array(D.NCHUNK), cgen: new Uint32Array(D.NCHUNK), pending: new Map(), map: new Float32Array(D.NCHUNK * 8), mapOk: new Uint8Array(D.NCHUNK), status: new Uint8Array(D.SECTORS), flaws, used: 0 };
+      return { t, n: N, nch, passes: [], e: null, valid: new Uint8Array(nch), cgen: new Uint32Array(nch), pending: new Map(), map: new Float32Array(nch * 8), mapOk: new Uint8Array(nch), status: new Uint8Array(this.p.secOf ? this.p.secOf[t] : D.SECTORS), flaws, used: 0 };
     });
     this.marks = []; this.onChange = null; this.tick = 0;
   }
   get formatted() { return this.tracks.some(tr => tr.passes.some(p => p.kind === 'w')); }
   changed() { if (this.onChange) this.onChange(); }
-  invalidate(t, c0 = 0, c1 = N) {
+  invalidate(t, c0 = 0, c1 = this.tracks[t].n) {
     const tr = this.tracks[t]; tr.status.fill(0);
     const a = Math.floor((c0 - MARGIN) / D.CHUNK), b = Math.floor((c1 + MARGIN) / D.CHUNK);
-    for (let q = a; q <= b && q < a + D.NCHUNK; q++) { const c = ((q % D.NCHUNK) + D.NCHUNK) % D.NCHUNK; tr.valid[c] = 0; tr.mapOk[c] = 0; tr.cgen[c]++; }
+    for (let q = a; q <= b && q < a + tr.nch; q++) { const c = ((q % tr.nch) + tr.nch) % tr.nch; tr.valid[c] = 0; tr.mapOk[c] = 0; tr.cgen[c]++; }
     this.changed();
   }
   // a write: { c0, c1, rev, s0 } in cells; c0 is brought into the ring, and c1 may run past the index
   addWrite(t, ps) {
-    const tr = this.tracks[t], sh = Math.floor(ps.c0 / N) * N;
+    const tr = this.tracks[t], sh = Math.floor(ps.c0 / tr.n) * tr.n;
     if (sh) { ps.c0 -= sh; ps.c1 -= sh; for (let i = 0; i < ps.rev.length; i++) ps.rev[i] -= sh; }
     ps.kind = 'w'; ps.id = this.nextId++;
     // an older write wholly under enough newer ones cannot be read back any more: forget it
-    const covers = (a, b) => (a.c0 <= b.c0 && a.c1 >= b.c1) || (a.c1 > N && a.c0 - N <= b.c0 && a.c1 - N >= b.c1);
+    const covers = (a, b) => (a.c0 <= b.c0 && a.c1 >= b.c1) || (a.c1 > tr.n && a.c0 - tr.n <= b.c0 && a.c1 - tr.n >= b.c1);
     tr.passes = tr.passes.filter((old, i) => {
       if (old.kind !== 'w') return true;
       let k = covers(ps, old) ? 1 : 0; for (let q = i + 1; q < tr.passes.length; q++) if (tr.passes[q].kind === 'w' && covers(tr.passes[q], old)) k++;
@@ -44,10 +45,10 @@ export class Disk {
   bulkErase() { for (const tr of this.tracks) { tr.passes = []; this.invalidate(tr.t); } this.marks = []; }
   // a magnet set down on the jacket at radius r, angle theta, its face `dist` above the jacket, then lifted off
   addMagnet(kind, r, theta, dist = 0) {
-    const blocks = G.placed(kind, r * Math.cos(theta), r * Math.sin(theta), JACKET + dist), floor = this.p.hkMed * Math.exp(-3 * this.p.sigHk) * 0.5;
+    const blocks = G.placed(kind, r * Math.cos(theta), r * Math.sin(theta), (this.p.jacket || JACKET) + dist), floor = this.p.hkMed * Math.exp(-3 * this.p.sigHk) * 0.5;
     let peak = 0, hit = 0;
     for (const tr of this.tracks) {
-      const rt = D.trackGeom(tr.t).r, ht = new Float32Array(MAG_A), hn = new Float32Array(MAG_A), hr = new Float32Array(MAG_A); let mx = 0;
+      const rt = D.trackGeom(tr.t, this.p).r, ht = new Float32Array(MAG_A), hn = new Float32Array(MAG_A), hr = new Float32Array(MAG_A); let mx = 0;
       for (let i = 0; i < MAG_A; i++) {
         const ph = 2 * Math.PI * i / MAG_A, c = Math.cos(ph), s = Math.sin(ph), [Hx, Hy, Hz] = G.magnetH(blocks, rt * c, rt * s, 0);
         ht[i] = (-s * Hx + c * Hy) / G.HK_FERRIC; hr[i] = (c * Hx + s * Hy) / G.HK_FERRIC; hn[i] = Hz / G.HK_FERRIC;
@@ -65,12 +66,12 @@ export class Disk {
     const tr = this.tracks[t], lo = a - MARGIN, hi = b + MARGIN, out = [], transfer = [];
     for (const ps of tr.passes) {
       if (ps.kind === 'mag') {
-        const da = N / MAG_A, i0 = Math.floor(lo / da) - 1, i1 = Math.ceil(hi / da) + 1, n = i1 - i0 + 1;
+        const da = tr.n / MAG_A, i0 = Math.floor(lo / da) - 1, i1 = Math.ceil(hi / da) + 1, n = i1 - i0 + 1;
         const pick = src => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = src[(((i0 + i) % MAG_A) + MAG_A) % MAG_A]; return o; };
         const s = { kind: 'mag', x0: i0 * da, da, ht: pick(ps.ht), hn: pick(ps.hn), hr: pick(ps.hr), id: ps.id };
         out.push(s); transfer.push(s.ht.buffer, s.hn.buffer, s.hr.buffer); continue;
       }
-      for (const sh of [N, 0, -N]) {   // the part of a pass written earlier comes first
+      for (const sh of [tr.n, 0, -tr.n]) {   // the part of a pass written earlier comes first
         if (ps.c0 + sh >= hi || ps.c1 + sh <= lo) continue;
         const rev = ps.rev; let i0 = 0, i1 = rev.length, x = lo - 32 - sh;
         { let l = 0, h = rev.length; while (l < h) { const m = (l + h) >> 1; if (rev[m] < x) l = m + 1; else h = m; } i0 = l; }
@@ -80,7 +81,7 @@ export class Disk {
         transfer.push(r.buffer);
       }
     }
-    const flaws = []; for (const f of tr.flaws) for (const sh of [N, 0, -N]) if (f.c0 + sh < hi && f.c1 + sh > lo) flaws.push({ c0: f.c0 + sh, c1: f.c1 + sh, d: f.d });
+    const flaws = []; for (const f of tr.flaws) for (const sh of [tr.n, 0, -tr.n]) if (f.c0 + sh < hi && f.c1 + sh > lo) flaws.push({ c0: f.c0 + sh, c1: f.c1 + sh, d: f.d });
     return { passes: out, flaws: flaws.length ? flaws : null, transfer };
   }
   // render what is missing of a track (all of it, starting at the chunk under the head)
@@ -88,12 +89,12 @@ export class Disk {
     const tr = this.tracks[t], jobs = [], c0 = Math.floor(fromCell / D.CHUNK);
     tr.used = ++this.tick;
     if (!tr.e) {
-      tr.e = new Float32Array(N); tr.valid.fill(0);
+      tr.e = new Float32Array(tr.n); tr.valid.fill(0);
       const live = this.tracks.filter(x => x.e && x.pending.size === 0 && x !== tr).sort((x, y) => x.used - y.used);
       while (live.length >= KEEP) { const old = live.shift(); old.e = null; old.valid.fill(0); }
     }
-    for (let q = 0; q < D.NCHUNK; q++) {
-      const c = (c0 + q) % D.NCHUNK;
+    for (let q = 0; q < tr.nch; q++) {
+      const c = (c0 + q) % tr.nch;
       if (tr.valid[c]) continue;
       const gen = tr.cgen[c], key = c + ':' + gen;
       if (!tr.pending.has(key)) {
@@ -110,14 +111,14 @@ export class Disk {
     return jobs.length ? Promise.all(jobs).then(() => (tr.valid.every(v => v) ? undefined : this.ensure(pool, t, fromCell))) : Promise.resolve();
   }
   window(t, start, len) {
-    const e = this.tracks[t].e, out = new Float32Array(len); let s = ((Math.floor(start) % N) + N) % N, o = 0;
-    while (o < len) { const n = Math.min(len - o, N - s); out.set(e.subarray(s, s + n), o); o += n; s = 0; }
+    const tr = this.tracks[t], e = tr.e, out = new Float32Array(len); let s = ((Math.floor(start) % tr.n) + tr.n) % tr.n, o = 0;
+    while (o < len) { const n = Math.min(len - o, tr.n - s); out.set(e.subarray(s, s + n), o); o += n; s = 0; }
     return out;
   }
   // flaws as the read head meets them: the signal drops by the spacing loss at the shortest wavelength
   lifts(t, start, len) {
-    const tr = this.tracks[t], lam = 2 * D.HALF * D.trackGeom(t).dx, out = [];
-    for (const f of tr.flaws) for (const sh of [0, N, 2 * N]) if (f.c0 + sh < start + len && f.c1 + sh > start) out.push({ c0: f.c0 + sh, c1: f.c1 + sh, f: Math.exp(-2 * Math.PI * f.d / lam) });
+    const tr = this.tracks[t], lam = 2 * D.HALF * D.trackGeom(t, this.p).dx, out = [];
+    for (const f of tr.flaws) for (const sh of [0, tr.n, 2 * tr.n]) if (f.c0 + sh < start + len && f.c1 + sh > start) out.push({ c0: f.c0 + sh, c1: f.c1 + sh, f: Math.exp(-2 * Math.PI * f.d / lam) });
     return out;
   }
   // a disk made from sector contents (each track laid down as a format would, already holding its data)

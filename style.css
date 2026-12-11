@@ -222,10 +222,10 @@ canvas.crtimg { width: 256px; height: 192px; image-rendering: pixelated; border-
 #msg { font: 13px var(--mono); background: #120a06; color: #ffd9a8; border: 0; border-radius: 4px; padding: 6px 8px; box-shadow: inset 0 1px 3px #000; }
 
 /* ---------------------------------------------------------------- the tape computer */
-.rig { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(250px, 1fr); grid-template-areas: "mon deck" "kbd deck"; gap: 18px; margin: 22px 0; align-items: start; }
+.rig { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(250px, 1fr); grid-template-areas: "mon deck" "kbd deck"; grid-template-rows: auto 1fr; gap: 18px; margin: 22px 0; align-items: start; }
 .monitor { grid-area: mon; background: linear-gradient(180deg, #3a3a3c, #232325); border-radius: 18px 18px 10px 10px; padding: 18px 18px 10px; box-shadow: 0 10px 30px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.12); }
 .bezel { background: #0b0c0d; border-radius: 26px / 20px; padding: 14px; box-shadow: inset 0 0 0 3px #161718, inset 0 0 24px #000; }
-#crt { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 22px / 16px; background: #05070a; box-shadow: 0 0 40px rgba(170,200,255,.08); }
+#crt, #crt2 { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 22px / 16px; background: #05070a; box-shadow: 0 0 40px rgba(170,200,255,.08); }
 .monbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
 .monbar .chips button { background: #1b1b1c; color: #b8b8b2; border: 1px solid #444; padding: 3px 10px; border-radius: 3px; cursor: pointer; }
 .monbar .chips button.on { color: #1b1203; background: linear-gradient(180deg, #ffd08a, #ff9c3a); }
@@ -257,7 +257,7 @@ canvas.crtimg { width: 256px; height: 192px; image-rendering: pixelated; border-
 .volrow input { flex: 1; }
 #speaker.on { background: linear-gradient(180deg, #ffd08a, #ff9c3a); }
 .btn.file { cursor: pointer; }
-.shelfbox code, #computer code { font: 13px var(--mono); background: rgba(0,0,0,.08); padding: 0 4px; border-radius: 2px; }
+.shelfbox code, #computer code, #diskcomp code { font: 13px var(--mono); background: rgba(0,0,0,.08); padding: 0 4px; border-radius: 2px; }
 @media (max-width: 860px) {
   .rig { grid-template-columns: 1fr; grid-template-areas: "mon" "kbd" "deck"; gap: 12px; }
   .monitor { padding: 10px 10px 8px; border-radius: 12px; }
@@ -268,7 +268,7 @@ canvas.crtimg { width: 256px; height: 192px; image-rendering: pixelated; border-
   .krow { gap: 3px; }
 }
 .dymo { font-size: 11px; padding: 3px 10px 2px; }
-#computer .step h2 { padding-top: 16px; }
+#computer .step h2, #diskcomp .step h2 { padding-top: 16px; }
 
 .guide { margin-top: 12px; padding: 12px 14px 8px; background: #f6f1e2; border-radius: 4px; box-shadow: inset 0 1px 3px rgba(0,0,0,.35); }
 .guide .gh { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
@@ -291,4 +291,15 @@ canvas.crtimg { width: 256px; height: 192px; image-rendering: pixelated; border-
 .diskmap { display: block; width: 100%; max-width: 330px; aspect-ratio: 1; margin: 12px auto 6px; border-radius: 8px; background: #0d0c0b; box-shadow: inset 0 0 0 3px #555, inset 0 4px 10px #000; cursor: crosshair; touch-action: manipulation; }
 .drivebtns { gap: 6px; margin: 8px 0 2px; }
 .drivebtns .btn.on, #dProtect.on { background: linear-gradient(180deg, #ffd08a, #ff9c3a); color: #1b1203; }
-#computer h3.sub { margin: 16px 0 6px; font: 700 12px var(--label); letter-spacing: .14em; text-transform: uppercase; }
+#computer h3.sub, #diskcomp h3.sub { margin: 16px 0 6px; font: 700 12px var(--label); letter-spacing: .14em; text-transform: uppercase; }
+
+/* ---------------------------------------------------------------- the disk computer */
+.diskmap.small { max-width: 213px; }   /* the 3½-inch disk, to the same scale as the 5¼-inch one */
+#diskcomp .guide { position: relative; }
+#diskcomp .guide ol { margin: 6px 0 0; padding-left: 20px; }
+#diskcomp .guide li { margin: 4px 0; }
+#dmSound.on { background: linear-gradient(180deg, #ffd08a, #ff9c3a); color: #1b1203; }
+#diskcomp .drivebtns .btn.on { background: linear-gradient(180deg, #ffd08a, #ff9c3a); color: #1b1203; }
+#diskcomp .guide li { color: #2a2a28; }
+#computer h3.sub, #diskcomp h3.sub { color: #3a3a36; }
+@media (max-width: 560px) { .modes { flex-wrap: wrap; gap: 3px; } .modes button { flex: 1 1 40%; padding: 7px 6px; letter-spacing: .08em; } }

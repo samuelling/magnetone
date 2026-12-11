@@ -3,7 +3,7 @@
 // codes 0–31 show as @A–Z… and lower case shows as upper case. A bluish-white phosphor, a little bloom, scan lines.
 // The letter shapes are drawn fresh for this machine.
 
-const G = {
+export const GLYPHS = {
   ' ': '', '!': '4,4,4,4,4,0,4', '"': 'a,a,a', '#': 'a,a,1f,a,1f,a,a', '$': '4,f,14,e,5,1e,4', '%': '18,19,2,4,8,13,3',
   '&': 'c,12,14,8,15,12,d', "'": '4,4,8', '(': '2,4,8,8,8,4,2', ')': '8,4,2,2,2,4,8', '*': '0,4,15,e,15,4,0',
   '+': '0,4,4,1f,4,4,0', ',': '0,0,0,0,c,4,8', '-': '0,0,0,1f', '.': '0,0,0,0,0,c,c', '/': '0,1,2,4,8,10,0',
@@ -21,7 +21,7 @@ const G = {
 // 64 glyphs, codes 0x20–0x5F, 12 rows each (letters sit in rows 1–7)
 const FONT = new Uint8Array(64 * 12);
 for (let c = 0x20; c < 0x60; c++) {
-  const rows = (G[String.fromCharCode(c)] || '').split(',').filter(Boolean).map(h => parseInt(h, 16));
+  const rows = (GLYPHS[String.fromCharCode(c)] || '').split(',').filter(Boolean).map(h => parseInt(h, 16));
   rows.forEach((r, k) => { FONT[(c - 0x20) * 12 + 1 + k] = r; });
 }
 export const W = 384, H = 192;

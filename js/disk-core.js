@@ -13,7 +13,12 @@ export const NCELL = 400000, REV_S = 0.2, CELL_S = REV_S / NCELL;   // cells aro
 export const HALF = 8;                                               // cells in half a bit cell (4 µs)
 export const TRACKS = 35, SECTORS = 10, SECSIZE = 256, CHUNK = 4000, NCHUNK = NCELL / CHUNK;
 export const R0 = 0.05715, PITCH = 0.0254 / 48;                      // track 0 radius; 48 tracks to the inch
-export const trackGeom = t => { const r = R0 - t * PITCH; return { r, v: 2 * Math.PI * r / REV_S, dx: 2 * Math.PI * r / NCELL }; };
+// A track's geometry. Other disk formats carry their own in the parameters: rOf (radius of each track, m), ncOf (cells
+// round each track) and cellS (seconds a cell; the spindle speed follows from the two).
+export const trackGeom = (t, p = null) => {
+  if (p && p.rOf) { const r = p.rOf[t], ncell = p.ncOf[t], cellS = p.cellS; return { r, ncell, cellS, v: 2 * Math.PI * r / (ncell * cellS), dx: 2 * Math.PI * r / ncell }; }
+  const r = R0 - t * PITCH; return { r, ncell: NCELL, cellS: CELL_S, v: 2 * Math.PI * r / REV_S, dx: 2 * Math.PI * r / NCELL };
+};
 
 // Lengths in metres; fields in units of 40 kA/m (as the tape engine and the magnets).
 export function diskParams(over = {}) {
@@ -80,16 +85,16 @@ export function diskModel(p, extra = 0) {
 //   { kind: 'bulk', id }                                                        bulk erased (or never written)
 // Returns the magnetisation along the track, count × L.
 export function renderM(p, t, passes, i0, count, seed, flaws = null) {
-  const m0 = diskModel(p), { L, B, LB, G, us, cosb, sinb, kMin, top, FN, Ftab, lnHk, sig } = m0, g = trackGeom(t);
+  const m0 = diskModel(p), { L, B, LB, G, us, cosb, sinb, kMin, top, FN, Ftab, lnHk, sig } = m0, g = trackGeom(t, p), NC = g.ncell;
   const usc = new Float64Array(G); for (let k = 0; k < G; k++) usc[k] = us[k] / g.dx;
-  const Uc = usc[G - 1], ns = Math.max(1, p.subs | 0), tc = p.rise / CELL_S, out = new Float32Array(count * L);
+  const Uc = usc[G - 1], ns = Math.max(1, p.subs | 0), tc = p.rise / g.cellS, out = new Float32Array(count * L);
   const vol = Math.PI / 4 * (p.pDiam * 1e-6) ** 2 * (p.pLen * 1e-6), nEff = p.packing / vol * p.trackW * g.dx * p.thick / L / B / Math.max(1, p.clump);
   const R = new Float64Array(LB), Fp = new Float64Array(LB), mm = new Float64Array(LB), done = new Uint8Array(LB), mB = new Float64Array(LB), vA = new Float64Array(LB);
   const zs = FN / 6, segA = new Int32Array(512), segB = new Int32Array(512), segI = new Float64Array(512);
   const kHalf = m0.half, kPer = m0.KPER, uScale = g.dx / m0.u0, kOf = uc => { const x = uc * uScale; return kHalf + kPer * Math.log(x + Math.sqrt(x * x + 1)); };
   const cdf = r => { const z = (Math.log(r) - lnHk) / sig; if (z <= -3) return 0; if (z >= 3) return 1; const u = (z + 3) * zs, iu = u | 0; return Ftab[iu] + (u - iu) * (Ftab[iu + 1] - Ftab[iu]); };
   for (let c = 0; c < count; c++) {
-    const j = i0 + c, jm = ((j % NCELL) + NCELL) % NCELL;
+    const j = i0 + c, jm = ((j % NC) + NC) % NC;
     mB.fill(0); vA.fill(0);
     let key = 0, lift = 0;
     // a flaw in the coating here: the disk rides off the head (a half-sine lift across the flaw)
@@ -176,11 +181,11 @@ export function renderM(p, t, passes, i0, count, seed, flaws = null) {
 // magnetisation weighted by the head's own field shape. One number per cell, for cells i0 … i0+count−1.
 export const E_CAL = 0.875;
 export function renderE(p, t, passes, i0, count, seed, flaws = null) {
-  const m = diskModel(p), { L, ys } = m, g = trackGeom(t), K = Math.ceil(10e-6 / g.dx);
+  const m = diskModel(p), { L, ys } = m, g = trackGeom(t, p), K = Math.ceil(10e-6 / g.dx);
   const M = renderM(p, t, passes, i0 - K, count + 2 * K, seed, flaws);
   const kern = new Float64Array(L * (2 * K + 1));
   for (let l = 0; l < L; l++) for (let d = -K; d <= K; d++) kern[l * (2 * K + 1) + d + K] = -(karlqvist((d + 0.5) * g.dx, ys[l], p.gap)[0] - karlqvist((d - 0.5) * g.dx, ys[l], p.gap)[0]);
-  const e = new Float32Array(count), scale = E_CAL * (g.v / trackGeom(0).v) / L * 3;
+  const e = new Float32Array(count), scale = (p.eCal || E_CAL) * (g.v / (p.vRef || trackGeom(0).v)) / L * 3;
   for (let n = 0; n < count; n++) {
     let s = 0;
     for (let l = 0; l < L; l++) { const ko = l * (2 * K + 1), mo = (n + K) * L + l; for (let d = -K; d <= K; d++) s += M[mo + d * L] * kern[ko + d + K]; }
@@ -205,7 +210,7 @@ export function mapBins(e) {
 export function detectPulses(win, start, p, rand, lifts = []) {
   const n = win.length, gz = gaussian(rand), y = new Float32Array(n);
   // amplifier noise, then a second-order low-pass
-  const w0 = 2 * Math.PI * p.lpHz * CELL_S, kq = Math.tan(w0 / 2), nrm = 1 / (1 + Math.SQRT2 * kq + kq * kq);
+  const w0 = 2 * Math.PI * p.lpHz * (p.cellS || CELL_S), kq = Math.tan(w0 / 2), nrm = 1 / (1 + Math.SQRT2 * kq + kq * kq);
   const b0 = kq * kq * nrm, b1 = 2 * b0, a1 = 2 * (kq * kq - 1) * nrm, a2 = (1 - Math.SQRT2 * kq + kq * kq) * nrm;
   let x1 = 0, x2 = 0, y1 = 0, y2 = 0, li = 0;
   const ls = lifts.slice().sort((a, b) => a.c0 - b.c0);
