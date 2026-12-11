@@ -1,4 +1,4 @@
-// TAPE ∞ app: the guided steps and the advanced workshop share one set of parameters.
+// Magnetone app: the guided steps and the advanced workshop share one set of parameters.
 import * as T from './tape-core.js';
 import { Pool } from './render.js';
 import { Tape } from './tape.js';
@@ -7,6 +7,7 @@ import { plot, stripe } from './plots.js';
 import { VU, Reels } from './vintage.js';
 import * as D from './data.js';
 import * as G from './magnet.js';
+import { initMachine } from './machine/machine.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const pool = new Pool();
@@ -45,11 +46,29 @@ function effParams() {
 }
 
 // ---------------------------------------------------------------- modes
-$$('.modes button').forEach(b => b.onclick = () => {
-  $$('.modes button').forEach(x => x.classList.toggle('on', x === b));
-  $('#guided').hidden = b.dataset.mode !== 'guided';
-  $('#workshop').hidden = b.dataset.mode !== 'workshop';
-  if (b.dataset.mode === 'workshop') buildParams(); else syncGuided();
+function setMode(mode) {
+  $$('.modes button').forEach(x => x.classList.toggle('on', x.dataset.mode === mode));
+  $('#guided').hidden = mode !== 'guided';
+  $('#workshop').hidden = mode !== 'workshop';
+  $('#computer').hidden = mode !== 'computer';
+  $('#s6').hidden = mode === 'computer';
+  if (mode === 'computer') { machine.show(); if (state.tape) machine.returned(state.tape); return; }
+  machine.hide();
+  if (mode === 'workshop') buildParams(); else syncGuided();
+}
+$$('.modes button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+// the tape computer shares the workers, and can hand its cassette to the lab and take it back
+const machine = initMachine({
+  pool,
+  lab: {
+    get: () => state.tape,
+    put: t => {
+      if (state.fmt.id !== t.fmt.id) { loadFormat(t.fmt); syncGuided(); }
+      state.tape = t; t.log.push('(From the tape computer.)');
+      setMode('guided'); afterTapeChange('A cassette from the tape computer.', false);
+      $('#s6').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+  },
 });
 
 // ---------------------------------------------------------------- step flow
@@ -326,7 +345,7 @@ async function renderTape(what) {
 // what the tape sounds like now (flaws, shelf life, electronics, transport), into step 5
 function afterTapeChange(note, scroll = true) {
   const tape = state.tape, pe = effParams();
-  for (const k of LIFE) tape.p[k] = state.p[k];
+  if (!tape.computer) for (const k of LIFE) tape.p[k] = state.p[k];   // a data cassette keeps its own coating
   const out = tape.playback(pe), dup = a => (a.length === 1 ? [a[0], a[0]] : a);
   state.out = dup(out); state.orig = dup(tape.orig.map(o => o.slice(0, tape.cells)));
   player.set(state.orig, state.out);

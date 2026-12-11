@@ -1,4 +1,4 @@
-// TAPE ∞ engine core: magnetic tape recorded particle population by particle population.
+// Magnetone engine core: magnetic tape recorded particle population by particle population.
 //
 // The tape is cut into cells along its length (one per audio sample: tape speed / sample rate long) and into
 // layers through the coating. Each cell-layer holds Stoner–Wohlfarth single-domain particles: a log-normal

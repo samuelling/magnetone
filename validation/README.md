@@ -109,3 +109,5 @@ reach each particle sets it, so a running maximum of the reach and the switching
 - `datatest.mjs`, `apppath.mjs`: data saved as tones and loaded back (straight engine; the app's own Tape path).
 - `magnettest.mjs`: the closed-form block field against a dipole sum. `magnettape.mjs`: magnets against a recorded cassette, Type I and IV.
 - `datalife.mjs`: a saved picture through magnets, shelf and wear.
+- `basictest.mjs`: the tape computer's BASIC, headless (typing, running, printing, errors).
+- `pulsetape.mjs`: the hangman program as 500-baud pulses through a particle cassette, read back at each volume setting.

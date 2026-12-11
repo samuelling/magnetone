@@ -128,7 +128,7 @@ export function picture(w = 64, h = 48) {
   g.fillStyle = grd; g.fillRect(0, 0, w, h);
   for (const x of [18, 46]) { g.fillStyle = '#d8d8d8'; g.beginPath(); g.arc(x, 20, 13, 0, 7); g.fill(); g.fillStyle = '#303030'; g.beginPath(); g.arc(x, 20, 4, 0, 7); g.fill();
     for (let k = 0; k < 3; k++) { const a = k * 2.094; g.beginPath(); g.moveTo(x, 20); g.arc(x, 20, 10, a, a + 0.9); g.closePath(); g.fill(); } }
-  g.fillStyle = '#f0f0f0'; g.font = 'bold 9px sans-serif'; g.textAlign = 'center'; g.fillText('TAPE ∞', w / 2, 44);
+  g.fillStyle = '#f0f0f0'; g.font = 'bold 9px sans-serif'; g.textAlign = 'center'; g.fillText('MAGNETONE', w / 2, 44);
   const d = g.getImageData(0, 0, w, h).data, px = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) px[i] = Math.round(0.3 * d[4 * i] + 0.59 * d[4 * i + 1] + 0.11 * d[4 * i + 2]);
   return { px, w, h };

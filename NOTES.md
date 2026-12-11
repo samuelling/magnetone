@@ -83,6 +83,29 @@
 - Wow and flutter are one capstan's: the same speed deviation for every track (an earlier version gave each track its own,
   which smeared stereo and broke mono data loads by cancelling the tones).
 
+## The tape computer (js/machine/)
+
+- A 1977 Z80 home computer with 16 KB, a 64 × 16 screen (6 × 12 dot cells, 2 × 3 block graphics, 7-bit video memory so
+  bit 6 follows bits 5 and 7), a keyboard matrix at 3800h, and a cassette port at FFh.
+- Its BASIC (`basic.js`) is new code in the 1978 16K-ROM dialect: the same token values, so CSAVEd programs are
+  byte-for-byte what that machine kept in memory from 42E9h (links, line numbers, crunched keywords, `'` as `:REM'`, ELSE as
+  `:ELSE`); the same two-letter error codes; number printing to six significant digits; disk-only keywords answer ?L3.
+  About 1,500 statements a second, near the original's pace.
+- Tape format (`cassette.js`): every 2 ms bit cell opens with a clock pulse; a 1 adds a pulse 1 ms later. A pulse is the port
+  high for 128 µs, low for 128 µs. A file is 256 zero bytes, A5, then (for BASIC) D3 D3 D3, a one-letter name, and the
+  program image ending 00 00 00. Reading copies the ROM's method: a comparator sets a latch on a rising edge above a
+  threshold; after a clock pulse the reader clears the latch at 0.47 ms and samples it at 1.34 ms.
+- The recorder: hum (60 Hz and its second harmonic), a 150 Hz – 7 kHz amplifier, a soft-clipping output stage, then the
+  volume knob (about 4 dB a step). The record side has no automatic level (it flattened sparse pulses too far).
+- What comes out of the physics: the played-back pulse is a sharpened doublet with ringing (record pre-emphasis, the
+  head's gap and the playback EQ). Too low a volume misses pulses; too high, and the ringing after a data pulse and the hum
+  cross the threshold after the read point and count as a clock pulse, and the rest of the load is garbage. On a fresh
+  Type I cassette the hangman file loads from about 4 to 7 on the knob (`validation/pulsetape.mjs`).
+- A ROM you own can run instead (on the MIT-licensed z80-emulator core, `vendor/z80.js`): the ROM sees the same keyboard
+  matrix, video memory and cassette latch, and drives the recorder's motor through bit 2 of port FFh. No ROM ships here.
+- Cassettes are particle tapes (Type I, 1⅞ ips) written at draft depth (4 × 4 strata); the hangman program is original,
+  written for this machine.
+
 ## Assumed values
 
 Head gaps, spacings, coating thicknesses, particle sizes and packing fractions are typical figures, not measurements. The alignment

@@ -1,4 +1,4 @@
-/* TAPE ∞ — a late-60s / 70s control room: walnut cheeks, brushed aluminium, Dymo tape, jewel lamps, phosphor scopes */
+/* Magnetone — a late-60s / 70s control room: walnut cheeks, brushed aluminium, Dymo tape, jewel lamps, phosphor scopes */
 [hidden] { display: none !important; }
 :root {
   --engrave: #2a2a28; --soft: #55534d;
@@ -66,7 +66,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 .step.done h2 .n { background: radial-gradient(circle at 40% 35%, #d9ffe4, #39d16b 45%, #0f5a26); box-shadow: 0 0 0 3px #2b2b2a, 0 0 0 4px #888, 0 0 14px rgba(57,209,107,.7); }
 .step.locked h2 .n { background: radial-gradient(circle at 40% 35%, #8a6a4a, #4a2a10); box-shadow: 0 0 0 3px #2b2b2a, 0 0 0 4px #888; }
-.lbltext {
+.lbltext, .dymo {
   display: inline-block; background: #121212; color: #f4f4f4; padding: 4px 14px 3px; border-radius: 2px; transform: rotate(-0.8deg);
   font: 700 15px/1.2 "Arial Rounded MT Bold", "Helvetica Rounded", var(--label); letter-spacing: .14em; text-transform: uppercase;
   text-shadow: 0 1px 0 #000, 0 -1px 0 rgba(255,255,255,.2); box-shadow: 0 2px 3px rgba(0,0,0,.5);
@@ -220,3 +220,51 @@ pre.crt { flex: 1 1 420px; margin: 0; max-height: 340px; overflow: auto; padding
 pre.crt .bad { color: #ff6b4a; background: rgba(255,107,74,.18); text-shadow: 0 0 6px rgba(255,107,74,.8); }
 canvas.crtimg { width: 256px; height: 192px; image-rendering: pixelated; border-radius: 6px; border: 6px solid #1d1d1c; background: #000; }
 #msg { font: 13px var(--mono); background: #120a06; color: #ffd9a8; border: 0; border-radius: 4px; padding: 6px 8px; box-shadow: inset 0 1px 3px #000; }
+
+/* ---------------------------------------------------------------- the tape computer */
+.rig { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(250px, 1fr); grid-template-areas: "mon deck" "kbd deck"; gap: 18px; margin: 22px 0; align-items: start; }
+.monitor { grid-area: mon; background: linear-gradient(180deg, #3a3a3c, #232325); border-radius: 18px 18px 10px 10px; padding: 18px 18px 10px; box-shadow: 0 10px 30px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.12); }
+.bezel { background: #0b0c0d; border-radius: 26px / 20px; padding: 14px; box-shadow: inset 0 0 0 3px #161718, inset 0 0 24px #000; }
+#crt { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 22px / 16px; background: #05070a; box-shadow: 0 0 40px rgba(170,200,255,.08); }
+.monbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.monbar .chips button { background: #1b1b1c; color: #b8b8b2; border: 1px solid #444; padding: 3px 10px; border-radius: 3px; cursor: pointer; }
+.monbar .chips button.on { color: #1b1203; background: linear-gradient(180deg, #ffd08a, #ff9c3a); }
+.kbd { grid-area: kbd; background: linear-gradient(180deg, #c9c9c3, #a9a9a3); border-radius: 8px; padding: 12px 10px 14px; box-shadow: 0 8px 20px rgba(0,0,0,.55), inset 0 1px 0 #fff; user-select: none; touch-action: manipulation; }
+.krow { display: flex; justify-content: center; gap: 5px; margin: 5px 0; }
+.key { flex: 1 1 0; max-width: 46px; min-width: 0; height: 40px; border: 0; border-radius: 5px; background: linear-gradient(180deg, #3b3b3d, #232325); color: #ecebe6; box-shadow: 0 3px 0 #0e0e0f, 0 4px 6px rgba(0,0,0,.4); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; line-height: 1; font: 600 12px var(--label); }
+.key i { font-style: normal; font-size: 10px; color: #a9a8a2; margin-bottom: 2px; }
+.key.wide { max-width: 74px; flex-grow: 1.5; font-size: 10px; letter-spacing: .04em; }
+.key.space { max-width: 340px; flex-grow: 9; }
+.key.down { transform: translateY(2px); box-shadow: 0 1px 0 #0e0e0f; }
+.key.shift.on { color: #ffb347; }
+.deck { grid-area: deck; position: relative; padding: 14px 16px 16px; border-radius: 6px;
+  background: repeating-linear-gradient(0deg, rgba(255,255,255,.07) 0 1px, rgba(0,0,0,.035) 1px 2px, transparent 2px 3px), linear-gradient(180deg, #dcdcd7, #c2c2bc 55%, #b6b6b0);
+  box-shadow: 0 8px 20px rgba(0,0,0,.55), inset 0 1px 0 #fff; }
+.deckhead { display: flex; align-items: center; gap: 10px; }
+.deckhead .counter { margin-left: auto; font: 700 18px var(--mono); background: #111; color: #f0f0e8; padding: 2px 8px; border-radius: 3px; letter-spacing: .2em; box-shadow: inset 0 2px 4px #000; }
+.lamp { width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #7a3b2a, #3a120b); box-shadow: inset 0 1px 2px #000; }
+.lamp.on { background: radial-gradient(circle at 35% 35%, #ffd2a0, #ff4a1a 60%, #a01c05); box-shadow: 0 0 10px #ff5a1f; }
+.cass { display: block; width: 100%; height: 120px; margin: 12px 0 6px; border-radius: 6px; box-shadow: inset 0 0 0 3px #555, inset 0 4px 10px #000; }
+.decklabel { font: 13px var(--type); color: #2a2a28; min-height: 1.4em; }
+.transport { display: flex; gap: 4px; margin: 10px 0; }
+.transport button { flex: 1; padding: 12px 0 10px; border: 0; border-radius: 3px 3px 6px 6px; cursor: pointer; font: 700 11px var(--label); letter-spacing: .06em; color: #e9e8e2; background: linear-gradient(180deg, #4a4a4c, #262628); box-shadow: 0 4px 0 #111, 0 5px 8px rgba(0,0,0,.4); }
+.transport button.rec { color: #ff6b4a; }
+.transport button.on { transform: translateY(3px); box-shadow: 0 1px 0 #111; background: linear-gradient(180deg, #2c2c2e, #1a1a1c); color: #ffb347; }
+.transport button:disabled { opacity: .45; cursor: default; }
+.volrow { display: flex; align-items: center; gap: 8px; }
+.volrow label { font: 700 11px var(--label); letter-spacing: .1em; }
+.volrow input { flex: 1; }
+#speaker.on { background: linear-gradient(180deg, #ffd08a, #ff9c3a); }
+.btn.file { cursor: pointer; }
+.shelfbox code, #computer code { font: 13px var(--mono); background: rgba(0,0,0,.08); padding: 0 4px; border-radius: 2px; }
+@media (max-width: 860px) {
+  .rig { grid-template-columns: 1fr; grid-template-areas: "mon" "kbd" "deck"; gap: 12px; }
+  .monitor { padding: 10px 10px 8px; border-radius: 12px; }
+  .bezel { padding: 8px; }
+  .key { height: 36px; font-size: 11px; }
+  .key i { font-size: 9px; }
+  .key.wide { font-size: 8px; letter-spacing: 0; }
+  .krow { gap: 3px; }
+}
+.dymo { font-size: 11px; padding: 3px 10px 2px; }
+#computer .step h2 { padding-top: 16px; }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>TAPE ∞</title>
+<title>Magnetone</title>
 <meta name="description" content="Magnetic audio tape simulated particle by particle: the record field, the bias, the oxide, the playback head.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -12,11 +12,12 @@
 <header class="top">
   <div class="brand">
     <img src="icon.svg" alt="" class="logo">
-    <div><div class="mark">TAPE <span>∞</span></div><div class="sub">Magnetic tape, recorded particle by particle</div></div>
+    <div><div class="mark">MAGNE<span>TONE</span></div><div class="sub">Magnetic tape, recorded particle by particle</div></div>
   </div>
   <nav class="modes" role="tablist">
     <button data-mode="guided" class="on" role="tab">Guided</button>
     <button data-mode="workshop" role="tab">Advanced workshop</button>
+    <button data-mode="computer" role="tab">Tape computer</button>
   </nav>
 </header>
 
@@ -154,6 +155,57 @@
   </div>
 </main>
 
+<main id="computer" hidden>
+  <section class="rig">
+    <div class="monitor">
+      <div class="bezel"><canvas id="crt" aria-label="The computer's screen"></canvas></div>
+      <div class="monbar"><span class="dymo">VIDEO DISPLAY</span>
+        <div class="chips" id="speedChips"><button data-s="1" class="on">1×</button><button data-s="4">4×</button></div>
+        <button class="btn small" id="mReset">Reset</button></div>
+    </div>
+    <div class="kbd" id="kbd" aria-label="Keyboard"></div>
+    <div class="deck" id="deck">
+      <div class="deckhead"><span class="dymo">CASSETTE RECORDER</span><span class="lamp" id="motorLamp" title="Motor (the computer switches it)"></span><span class="counter" id="deckCounter">000</span></div>
+      <canvas id="cass" class="cass"></canvas>
+      <div id="deckLabel" class="decklabel"></div>
+      <div class="transport"><button id="tRec" class="rec">REC</button><button id="tPlay">PLAY</button><button id="tRew">REW</button><button id="tFf">F.FWD</button><button id="tStop">STOP</button></div>
+      <div class="row volrow"><label for="vol">VOLUME</label><input type="range" id="vol" min="0" max="10" step="0.5" value="5"><span id="volV" class="val">5.0</span>
+        <button class="btn small" id="speaker" title="Hear the tape through the recorder's speaker">Speaker</button></div>
+      <p class="hint" id="deckNote"></p>
+    </div>
+  </section>
+  <section class="step open shelfbox">
+    <h2><span class="lbltext">Cassettes</span></h2>
+    <div class="body">
+      <div class="row wrap">
+        <button class="btn primary" id="cHang">Hangman</button>
+        <button class="btn" id="cBlank">Blank cassette</button>
+        <button class="btn" id="cLab">The tape from the lab</button>
+        <label class="btn file">Open a .cas file<input type="file" id="cCas" accept=".cas" hidden></label>
+      </div>
+      <div class="row wrap">
+        <button class="btn" id="cToLab">Take this cassette to the lab (shelf, magnets, wear)</button>
+        <button class="btn small" id="cSaveCas">Save as .cas</button>
+        <button class="btn small" id="cSaveWav">Save as WAV</button>
+      </div>
+      <p class="hint"><b>To load:</b> type <code>CLOAD</code> and ENTER, then press PLAY. Two stars appear at the top right when the computer finds the file, and the right one blinks as it loads; then type <code>RUN</code>.
+        <b>To save:</b> type <code>CSAVE "A"</code>, press REC. The computer switches the recorder's motor itself.
+        Loads are fussy about the volume, as they were: too low and pulses are missed, too high and ringing and hum count as pulses. On a fresh cassette, 4 to 7 works.</p>
+      <p class="hint">The cassettes are particle tapes like the ones in the lab, written at draft depth (4 × 4 strata) to keep recording quick. A Hangman cassette is recorded fresh the first time you pick it.</p>
+    </div>
+  </section>
+  <section class="step open">
+    <h2><span class="lbltext">The machine</span></h2>
+    <div class="body">
+      <p class="hint">A 1977 Z80 home computer with 16 KB, a 64 × 16 screen with block graphics, and a separate cassette recorder. Its BASIC here is written fresh in the 1978 dialect, so programs, error codes and tapes match the original: CLOAD, CSAVE, PRINT @, SET and RESET, INKEY$, and the 500-baud pulse format.</p>
+      <div class="row wrap"><button class="btn small" id="mBasic">Built-in BASIC</button><button class="btn small" id="mRom" disabled>Your ROM</button>
+        <label class="btn small file">Load a ROM file…<input type="file" id="romFile" hidden></label><button class="btn small" id="romForget">Forget the ROM</button></div>
+      <p class="hint" id="romNote"></p>
+      <p class="hint">Keys: Backspace is ←, Shift+Backspace clears the line, Esc is BREAK, Home is CLEAR. The ↑ key types ^ for powers.</p>
+    </div>
+  </section>
+</main>
+
 <section class="step" id="s6">
     <h2><span class="n">6</span><span class="lbltext">6 · Life of the tape</span></h2>
     <div class="body">
@@ -192,7 +244,7 @@
 <section class="how">
   <details>
     <summary>How it’s done</summary>
-    <p class="lead">Most tape plug-ins copy what a tape machine does to a signal: a saturation curve, a few filters. TAPE ∞ simulates the tape itself instead.
+    <p class="lead">Most tape plug-ins copy what a tape machine does to a signal: a saturation curve, a few filters. Magnetone simulates the tape itself instead.
       The oxide is modelled as millions of tiny magnetic needles, each flipping one way or the other when the head’s field is strong enough, so compression,
       hiss, treble loss and what bias does all come out of the physics rather than being dialled in.</p>
     <h4>The tape</h4>
@@ -219,6 +271,8 @@
     <p>A tape is kept as its history: every pass of the erase head and every recording, with the exact head current that went in. To play it, each place on the tape is read back through that history from the newest pass to the oldest. The last swing to reach a particle sets it, and an erase head that saturates the coating ends the search. So recording without erasing leaves the old take wherever the new bias did not reach (the deep layers and the hardest particles), a worn erase head leaves a ghost, and each place on the tape keeps its own fixed scatter of particles. Time on the shelf is part of the history too: the thermally unstable particles that forgot and took up the field of the next wrap (print-through) stay that way until a later pass reaches them, so re-recording part of a tape leaves the rest aged. Flaws lift the tape off the head both when it is recorded (a weaker field: a lasting dip) and when it is played (a dropout), and multiply with wear; dust passing the head can spoil a single take.</p>
     <h4>Data, and magnets</h4>
     <p>Data is saved the way home computers did it, as tones (frequency-shift keying: 1200 Hz for a 0, 2400 Hz for a 1, at 300 or 1200 baud), in numbered blocks with a checksum each, and loaded back by counting zero crossings, as the hardware did. A magnet's field is computed exactly for uniformly magnetised blocks and summed for real shapes (a fridge sheet's alternating stripes, a speaker's ferrite ring, neodymium blocks). It is applied to every particle through its astroid, wrap by wrap through the wound pack, as another pass in the tape's history: so damage comes once per turn of the reel, worst on the outer wraps and on the track nearer the magnet, and a high-coercivity metal tape resists it.</p>
+    <h4>The tape computer</h4>
+    <p>A 1977-style Z80 machine with a separate cassette recorder. Its BASIC is new code in the 1978 dialect, storing programs exactly as that machine did, and its tapes use the 500-baud pulse format: a clock pulse every 2 ms and, for a 1, another pulse halfway. The computer reads them the way the original ROM did, with a latch set by a comparator and checked at fixed delays after each clock pulse. The cassettes are particle tapes, so loading depends on the volume knob for physical reasons: a pulse played back from tape comes out sharpened and ringing, and too much volume turns the ringing and the recorder's hum into extra pulses.</p>
     <h4>Alignment</h4>
     <p>Each format is aligned as a technician would: bias set by the overbias method, then the record EQ’s treble boost set for flat response, and the level set so a
       −6 dBFS sine reaches the tape’s maximum output level (3 % distortion).</p>
