@@ -7,9 +7,10 @@ import { Screen2 } from './screen2.js';
 import { Basic2 } from './basic2.js';
 import { GDrive, diskFromBlocks, blocksOf } from './gdrive.js';
 import { Volume, DriveBlocks, RamBlocks, buildVolume } from './volume.js';
+import { makeBox } from './diskbox.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const STMTS_PER_S = 900, MAP = 560, MC = MAP / 2;
+const STMTS_PER_S = 1400, MAP = 560, MC = MAP / 2;
 const KEYS = [['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', ':', '-'], ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '=', '←'], ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', ';', '"', 'RETURN'], ['Z', 'X', 'C', 'V', 'B', 'N', 'M', ',', '.', '/', '?', '$'], ['BREAK', '(', ')', 'SPACE', '+', '*', '<', '>']];
 // a 5¼-inch image in the older sector order: which sector of the file each physical sector is
 const DOS_OF_PHYS = [0, 7, 14, 6, 13, 5, 12, 4, 11, 3, 10, 2, 9, 1, 8, 15], PS = [[0, 2], [4, 6], [8, 10], [12, 14], [1, 3], [5, 7], [9, 11], [13, 15]];
@@ -128,7 +129,7 @@ export function initDiskMachine({ pool }) {
         return r;
       } catch (err) { U.ui('Stopped: the disk was taken out.'); return null; } finally { U.surveying = false; U.dirty = true; }
     };
-    q('[data-a=eject]').onclick = () => { if (drive.disk) { drive.eject(); U.ui('The drive is empty.'); } };
+    q('[data-a=eject]').onclick = () => { if (drive.disk) { drive.eject(); U.ui('The drive is empty.'); if (U.onEject) U.onEject(); } };
     q('[data-a=scan]').onclick = () => U.survey();
     q('[data-a=protect]').onclick = () => { if (drive.disk) { drive.disk.writeProtect = !drive.disk.writeProtect; U.ui(); } };
     if (kind === '35') $$('#sideChips button').forEach(b => b.onclick = () => { U.sideView = +b.dataset.side; U.dirty = true; });
@@ -194,24 +195,50 @@ export function initDiskMachine({ pool }) {
   $('#dmSound').onclick = () => { snd.on = !snd.on; $('#dmSound').classList.toggle('on', snd.on); if (!snd.on) snd.quiet(); };
 
   // ------------------------------------------------------------ disks
-  let games = null;
-  async function gameFiles() {
-    if (!games) {
-      games = [];
-      for (const name of ['startup', 'hangman', 'kaleidoscope', 'moire']) {
-        const text = await (await fetch(`programs/dm/${name}.bas`)).text(), b = new Basic2({ scr: new Screen2(), vol: () => null, hasDisk: () => false });
-        for (const l of text.trim().split(/\r?\n/)) { const m = /^(\d+)\s?(.*)$/.exec(l); if (m) b.storeLine(+m[1], m[2]); }
-        games.push([name.toUpperCase(), b.image(), 0xFC, 0x0801]);
-      }
-    }
-    return games;
+  // programs come as text and are crunched here, as if typed in
+  const progs = new Map();
+  const tokenise = lines => { const b = new Basic2({ scr: new Screen2(), vol: () => null, hasDisk: () => false }); for (const l of lines) { const m = /^(\d+)\s?(.*)$/.exec(l); if (m) b.storeLine(+m[1], m[2]); } return b.image(); };
+  async function files(list) {
+    const out = [];
+    for (const [name, src] of list) { if (!progs.has(src)) progs.set(src, tokenise((await (await fetch(`programs/dm/${src}.bas`)).text()).trim().split(/\r?\n/))); out.push([name, progs.get(src), 0xFC, 0x0801]); }
+    return out;
   }
-  const made = new Map();
-  async function gamesDisk(U) {
-    if (!made.has(U.kind)) { const p = U.drive.p, ram = await buildVolume(blocksOf(p), 'GAMES', await gameFiles()); made.set(U.kind, diskFromBlocks(p, 'Games disk', b => ram.block(b))); }
-    U.insert(made.get(U.kind), 'Games disk in: the computer is starting it.'); basic.boot();
+  const GAMES = [['STARTUP', 'startup'], ['HANGMAN', 'hangman'], ['MAZE', 'maze']], DEMOS = [['STARTUP', 'startup2'], ['KALEIDOSCOPE', 'kaleidoscope'], ['MOIRE', 'moire'], ['SPIRAL', 'spiral'], ['BOUNCE', 'bounce']];
+  const volDisk = async (U, label, volume, list) => { const p = U.drive.p, ram = await buildVolume(blocksOf(p), volume, list); return diskFromBlocks(p, label, b => ram.block(b)); };
+  // ---- the 5¼-inch disks live in a box; the one in the drive is out of it
+  let inDrive = null, serial = 0;
+  const entry = (title, sub, color, make) => ({ id: 'd' + (++serial), title, sub, color, make, disk: null });
+  const box = makeBox($('#box5'), { onSelect: e => { $('#b5What').innerHTML = (e ? `<b>${e.title}</b>${e.sub ? ' · ' + e.sub : ''}` : 'Nothing left in the box.') + (inDrive ? `<br>In the drive: ${inDrive.title}` : ''); } });
+  const eGames = entry('Games', 'hangman · maze', '#c0392b', async () => volDisk(U5, 'Games', 'GAMES', await files(GAMES)));
+  box.entries = [
+    eGames,
+    entry('Demos', 'kaleidoscope · moire · spiral', '#2e7d5b', async () => volDisk(U5, 'Demos', 'DEMOS', await files(DEMOS))),
+    entry('Taxes 1984', 'left on the speaker', '#7a5ea8', async () => {
+      const d = await volDisk(U5, 'Taxes 1984', 'TAXES84', [['TAXES', tokenise(['10 HOME:PRINT "TAXES, 1984":PRINT', '20 INPUT "INCOME? ";I', '30 PRINT "YOU OWE ";INT(I*.22+.5)']), 0xFC, 0x0801]].concat(await files(DEMOS.slice(1, 3))));
+      d.addMagnet('speaker', 0.05, 0.9, 0.004); return d;
+    }),
+    entry('My programs', 'formatted, empty', '#d08a1e', () => volDisk(U5, 'My programs', 'MYDISK', [])),
+    entry('Blank', 'never formatted', '#8d8b84', async () => new Disk({ label: 'Blank', p: U5.drive.p })),
+  ];
+  box.render();
+  const backInBox = () => { if (inDrive) { const e = inDrive; inDrive = null; box.add(e, true); } };
+  U5.onEject = backInBox;
+  async function putIn(e, restart) {
+    if (!e) return;
+    if (!e.disk) e.disk = await e.make();
+    if (U5.drive.disk) { U5.drive.eject(); backInBox(); }
+    box.take(e); inDrive = e; box.render();
+    const fresh = !e.disk.tracks.some(tr => tr.passes.some(x => x.kind === 'w'));
+    U5.insert(e.disk, restart ? `${e.title}: the computer is starting it.` : fresh ? 'A brand-new disk: nothing on it at all. Type FORMAT MYDISK,S6 before using it.' : `${e.title} is in. Type CATALOG,S6 to see what is on it.`);
+    if (restart) basic.boot();
   }
-  async function emptyDisk(U) { const p = U.drive.p, ram = await buildVolume(blocksOf(p), 'MYDISK', []); U.insert(diskFromBlocks(p, 'My disk', b => ram.block(b)), 'A formatted, empty disk. SAVE NAME puts your program on it.'); }
+  $('#b5Prev').onclick = () => box.flip(-1); $('#b5Next').onclick = () => box.flip(1);
+  $('#b5In').onclick = () => putIn(box.current(), false); $('#b5Start').onclick = () => putIn(box.current(), true);
+  $('#b5Blank').onclick = () => box.add(entry('Blank', 'never formatted', '#8d8b84', async () => new Disk({ label: 'Blank', p: U5.drive.p })), true);
+  $('#gGames').onclick = () => { if (inDrive === eGames) basic.boot(); else putIn(eGames, true); };
+  // ---- the 3½-inch disks
+  async function gamesDisk(U) { U.insert(await volDisk(U, 'Games and demos', 'GAMES', await files(GAMES.concat(DEMOS.slice(1)))), 'Games disk in: the computer is starting it.'); basic.boot(); }
+  async function emptyDisk(U) { U.insert(await volDisk(U, 'My disk', 'MYDISK', []), 'A formatted, empty disk. SAVE NAME puts your program on it.'); }
   const rawDisk = U => U.insert(new Disk({ label: 'New disk', p: U.drive.p }), `A brand-new disk: nothing on it at all. Type FORMAT MYDISK,S${U.slot} before using it.`);
   const isVolume = b => (b[1024 + 4] >> 4) === 0xF && b[1024 + 0x23] === 39 && b[1024 + 0x24] === 13;
   async function openImage(file) {
@@ -225,19 +252,17 @@ export function initDiskMachine({ pool }) {
       for (let k = 0; k < 280; k++) PS[k & 7].forEach((ps, h) => alt.set(b.subarray(((k >> 3) * 16 + DOS_OF_PHYS[ps]) * 256, ((k >> 3) * 16 + DOS_OF_PHYS[ps]) * 256 + 256), k * 512 + h * 256));
       img = alt; order = isVolume(alt) ? 'sector order' : 'sector order; not a volume this system knows, so CATALOG will say so';
     }
-    const ram = new RamBlocks(280, img); U5.insert(diskFromBlocks(U5.drive.p, name, k => ram.block(k)), 'Written onto a fresh 5¼-inch disk. Type CATALOG,S6.');
+    const ram = new RamBlocks(280, img), e = entry(name.slice(0, 18), 'from an image file', '#3b6ea5', null); e.disk = diskFromBlocks(U5.drive.p, name, k => ram.block(k));
+    await putIn(e, false); U5.ui('Written onto a fresh 5¼-inch disk. Type CATALOG,S6.');
     $('#qImgNote').textContent = `Read as a 5¼-inch image in ${order}.`;
   }
   const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
   async function saveImage(U) { const disk = U.drive.disk, r = await U.survey(); if (!r) return; download(new Blob([r.image]), (disk.label || 'disk').replace(/[^\w -]/g, '') + '.po'); U.ui(`Saved as a .po image${r.bad.length ? `; ${r.bad.length} blocks hold whatever could be read` : ''}.`); }
-  for (const [pre, U] of [['#q5', U5], ['#q3', U3]]) {
-    $(pre + 'Games').onclick = () => gamesDisk(U); $(pre + 'Empty').onclick = () => emptyDisk(U); $(pre + 'Raw').onclick = () => rawDisk(U); $(pre + 'Save').onclick = () => saveImage(U);
-  }
+  $('#q3Games').onclick = () => gamesDisk(U3); $('#q3Empty').onclick = () => emptyDisk(U3); $('#q3Raw').onclick = () => rawDisk(U3); $('#q3Save').onclick = () => saveImage(U3); $('#q5Save').onclick = () => saveImage(U5);
   $('#qOpen').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) openImage(f); };
   $$('#qMag button').forEach(b => b.onclick = () => { kmag = kmag === b.dataset.kmag ? null : b.dataset.kmag; $$('#qMag button').forEach(x => x.classList.toggle('on', x.dataset.kmag === kmag)); $('#qMagNote').textContent = kmag ? `${MAGNETS[kmag].name}: ${MAGNETS[kmag].note}. Now tap either disk's picture where you want to set it down.` : 'Pick a magnet, then tap a disk where you want to set it down.'; });
   $('#qMagDist').oninput = () => { const v = +$('#qMagDist').value; $('#qMagDistV').textContent = v ? `${v} mm` : 'touching'; };
-  $('#gGames').onclick = () => gamesDisk(U5);
 
-  window.magnetoneDisk = { basic, scr, d525: U5.drive, d35: U3.drive, units };
+  window.magnetoneDisk = { basic, scr, d525: U5.drive, d35: U3.drive, units, box };
   return { show() { S.shown = true; start(); U5.dirty = U3.dirty = true; }, hide() { S.shown = false; stop(); } };
 }

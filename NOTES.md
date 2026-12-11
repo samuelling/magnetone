@@ -229,6 +229,12 @@ An optional, much slower particle model (a workshop setting). The fast model sta
   cover costs the 5¼-inch disk 12 of 48 sectors and the 3½-inch disk none (its shell keeps the magnet 1.4 mm off, where
   the striped field is down to 13 kA/m against particles that switch at 52). Small neodymium on the cover: 6 of 48 and
   12 of 60; 10 mm off: 3 and 0. Speaker magnet on the cover: 18 of 48 and 32 of 60. Magnetised screwdriver: none.
+- The 5¼-inch disks are kept in a flip-top box (`diskbox.js`, CSS 3-D): the disks in front of the one you are looking at
+  lean forward, the rest lean back. A disk is one object for the whole session, so what is saved on it is still there
+  when it comes back out of the box; nothing is kept across a reload. One disk in the box has had a speaker magnet set
+  on it 4 mm above the jacket (211 of its 560 sectors unreadable, the directory among them).
+- Programs on the disks (all new): hangman; a maze (a depth-first carve of 22 × 12 cells drawn in high resolution as it
+  goes, then walked with I, J, K, M); kaleidoscope, moiré, spiral, bounce. BASIC runs about 1,400 statements a second.
 - Not modelled: half tracks (the stepper moves whole tracks), the edges of a track, write precompensation, the
   5¼-inch drive's analogue read amplifier in any detail (it shares the single-density drive's peak detector).
 

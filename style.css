@@ -303,3 +303,34 @@ canvas.crtimg { width: 256px; height: 192px; image-rendering: pixelated; border-
 #diskcomp .guide li { color: #2a2a28; }
 #computer h3.sub, #diskcomp h3.sub { color: #3a3a36; }
 @media (max-width: 560px) { .modes { flex-wrap: wrap; gap: 3px; } .modes button { flex: 1 1 40%; padding: 7px 6px; letter-spacing: .08em; } }
+/* ---------------------------------------------------------------- the disk box */
+.diskbox { max-width: 560px; }
+.dbscene { position: relative; height: 440px; perspective: 1100px; perspective-origin: 50% 20%; overflow: hidden; border-radius: 6px; background: radial-gradient(ellipse at 50% 85%, #4a3523, #20150d 75%); box-shadow: inset 0 2px 10px #000; user-select: none; }
+.dbworld { position: absolute; left: 50%; top: 392px; width: 0; height: 0; transform-style: preserve-3d; transform: scale(.86) rotateX(-33deg); }
+.dbworld > div, .dbdisks, .fd { position: absolute; }
+.dbdisks { left: 0; top: 0; transform-style: preserve-3d; }
+.dbfloor { left: -136px; top: 0; width: 272px; transform-origin: 50% 0; transform: rotateX(-90deg); background: #4b453a; }
+.dbwall { left: -136px; top: -70px; width: 272px; height: 70px; background: linear-gradient(180deg, #d9d1be, #b9b09a); box-shadow: inset 0 2px 0 rgba(255,255,255,.5), inset 0 -3px 6px rgba(0,0,0,.25); border-radius: 4px 4px 2px 2px; }
+.dbwall.back { background: #8f8774; }
+.dbwall.left, .dbwall.right { transform-origin: 0 50%; transform: rotateY(90deg); background: linear-gradient(180deg, #beb5a0, #9d947f); border-radius: 0; }
+.dbwall.left { left: -136px; } .dbwall.right { left: 136px; }
+.dbwall.front b { position: absolute; left: 50%; top: 22px; width: 34px; height: 22px; margin-left: -17px; border-radius: 3px; background: linear-gradient(180deg, #8b8472, #6c6657); box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 1px 2px rgba(0,0,0,.5); }
+.dbwall.front b::after { content: ''; position: absolute; left: 13px; top: 7px; width: 8px; height: 8px; border-radius: 50%; background: #2a2823; }
+.dblid { left: -136px; top: -320px; width: 272px; height: 250px; transform-origin: 50% 100%; border-radius: 10px 10px 2px 2px; background: linear-gradient(160deg, rgba(120,84,52,.5), rgba(46,30,18,.62) 60%, rgba(90,62,38,.5)); border: 2px solid rgba(190,150,110,.45); box-sizing: border-box; }
+.dblid i { position: absolute; left: 14px; top: 12px; right: 40%; height: 5px; border-radius: 3px; background: rgba(255,235,210,.28); filter: blur(1px); }
+.fd { left: -110px; top: -220px; width: 220px; height: 220px; transform-origin: 50% 100%; transition: transform .38s cubic-bezier(.2,.75,.25,1); cursor: pointer; }
+.fdjacket { position: absolute; inset: 0; border-radius: 3px; background: linear-gradient(170deg, #262626, #111 70%); box-shadow: 0 0 0 1px #000, 0 -1px 0 1px rgba(255,255,255,.06); }
+.fdlabel { position: absolute; left: 12px; top: 11px; right: 44px; height: 60px; background: #f3ecd8; border-radius: 2px; box-shadow: 0 1px 2px rgba(0,0,0,.6); overflow: hidden; padding: 12px 8px 0; box-sizing: border-box; }
+.fdlabel u { position: absolute; left: 0; top: 0; right: 0; height: 9px; }
+.fdlabel b { display: block; font: 600 17px "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive; color: #1d2a55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
+.fdlabel span { display: block; font: 10px var(--mono); color: #4b4a45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.fdnotch { position: absolute; right: -1px; top: 52px; width: 9px; height: 13px; background: #3b2a1c; }
+.fd.prot .fdnotch { background: linear-gradient(90deg, #d8d8d8, #f4f4f4, #b9b9b9); right: -2px; width: 14px; }
+.fdhub { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: #070707; box-shadow: 0 0 0 5px #2c2c2c, 0 0 0 6px #000; }
+.fdsleeve { position: absolute; left: -3px; right: -3px; bottom: 0; height: 49%; background: repeating-linear-gradient(180deg, transparent 0 22px, rgba(60,80,140,.16) 22px 23px), linear-gradient(180deg, #f1ecdf, #d9d2c0); border-radius: 2px 2px 1px 1px; box-shadow: 0 -1px 0 rgba(0,0,0,.35), inset 0 1px 0 #fff; }
+.fd.cur .fdjacket { box-shadow: 0 0 0 1px #000, 0 0 18px rgba(255,190,110,.35); }
+.fd.fwd .fdlabel { opacity: .55; }
+.dbempty { position: absolute; left: 0; right: 0; top: 46%; text-align: center; color: #b9a48c; font: 13px var(--type); }
+.dbbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.dbbar .dbwhat { flex: 1 1 200px; min-width: 0; font: 13px var(--type); color: #2a2a28; }
+.dbbar .dbwhat b { font-weight: 700; }

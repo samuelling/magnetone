@@ -179,9 +179,9 @@
       <div class="guide" id="guide2">
         <b>Getting started</b>
         <ol>
-          <li>Tap <button class="btn small" id="gGames">Games disk</button>. The 5¼-inch drive knocks its head back to track 0, reads the disk and shows a menu.</li>
-          <li>Press <b>1</b> for hangman. <b>Esc</b> (or Ctrl-C) stops a program.</li>
-          <li>At the <code>]</code> prompt try <code>CATALOG</code>, <code>LOAD MOIRE</code>, <code>LIST</code>, <code>RUN</code>.</li>
+          <li>Tap <button class="btn small" id="gGames">Games disk</button> (or pick a disk from the box below). The 5¼-inch drive knocks its head back to track 0, reads the disk and shows a menu.</li>
+          <li>Press <b>1</b> for hangman or <b>2</b> for a maze. <b>Esc</b> (or Ctrl-C) stops a program.</li>
+          <li>At the <code>]</code> prompt try <code>CATALOG</code>, <code>LOAD MAZE</code>, <code>LIST</code>, <code>RUN</code>.</li>
         </ol>
       </div>
       <div class="deck drive" id="drv525">
@@ -206,7 +206,10 @@
     <h2><span class="lbltext">Disks</span></h2>
     <div class="body">
       <h3 class="sub">5¼-inch, 140K (slot 6)</h3>
-      <div class="row wrap"><button class="btn primary" id="q5Games">Games disk</button><button class="btn" id="q5Empty">Formatted, empty disk</button><button class="btn" id="q5Raw">Brand-new disk (not formatted)</button><button class="btn small" id="q5Save">Save as an image</button></div>
+      <div class="diskbox" id="box5"></div>
+      <div class="dbbar"><button class="btn small" id="b5Prev" aria-label="Flip back">◀</button><button class="btn small" id="b5Next" aria-label="Flip on">▶</button><span class="dbwhat" id="b5What"></span></div>
+      <div class="dbbar"><button class="btn primary" id="b5Start">Put it in and restart</button><button class="btn" id="b5In">Put it in the drive</button><button class="btn small" id="b5Blank">Add a blank disk</button><button class="btn small" id="q5Save">Save the disk in the drive as an image</button></div>
+      <p class="hint">Flip through the box with the arrows, the scroll wheel, or by tapping a disk. A disk you eject goes back in the front of the box, with whatever you saved on it (until you reload the page). The silver tab over a disk’s notch is its write-protect tab.</p>
       <h3 class="sub">3½-inch, 800K (slot 5)</h3>
       <div class="row wrap"><button class="btn primary" id="q3Games">Games disk</button><button class="btn" id="q3Empty">Formatted, empty disk</button><button class="btn" id="q3Raw">Brand-new disk (not formatted)</button><button class="btn small" id="q3Save">Save as an image</button></div>
       <div class="row wrap" style="margin-top:10px"><label class="btn file">Open a disk image (.po, .dsk, .2mg)<input type="file" id="qOpen" accept=".po,.dsk,.do,.2mg,.hdv,.PO,.DSK,.DO,.2MG" hidden></label></div>
