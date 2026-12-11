@@ -342,6 +342,27 @@ export function initMachine({ pool, lab }) {
   $$('#speedChips button').forEach(b => b.onclick = () => { S.speed = +b.dataset.s; stopSpeaker(); startSpeaker(); machineUI(); });
   try { const r = localStorage.getItem('magnetone.rom'); if (r) S.rom = Uint8Array.from(atob(r), c => c.charCodeAt(0)); } catch (err) { /* no storage */ }
 
+  // ------------------------------------------------------------ the first-time walkthrough, under the recorder; it follows along
+  const guide = { step: 0, loaded: false };
+  function guideShow(on) { $('#guide').hidden = !on; $('#guideOpen').hidden = on; if (on) guideMark(); }
+  function guideMark() { $$('#guideSteps li').forEach((li, i) => { li.classList.toggle('done', i < guide.step); li.classList.toggle('now', i === guide.step); }); }
+  function guideTrack() {
+    if ($('#guide').hidden || S.mode !== 'basic') return;
+    let s = guide.step;
+    if (s === 0 && basic.state !== 'boot') s = 1;
+    if (s <= 1 && D.tape && D.label === 'Hangman' && D.tape.recorded && !D.busy) s = Math.max(s, 2);
+    if (s === 2 && basic.state === 'cload') s = 3;
+    if (s === 3 && basic.state === 'ready' && basic.lines.length) s = 4;
+    if (s === 4 && basic.state !== 'ready' && basic.state !== 'cload' && basic.lines.length) s = 5;
+    if (s !== guide.step) { guide.step = s; guideMark(); }
+  }
+  $('#guideClose').onclick = () => { guideShow(false); try { localStorage.setItem('magnetone.guideSeen', '1'); } catch (e) { /* no storage */ } };
+  $('#guideOpen').onclick = () => guideShow(true);
+  $('#gHang').onclick = () => $('#cHang').onclick();
+  let seen = false; try { seen = localStorage.getItem('magnetone.guideSeen') === '1'; } catch (e) { /* no storage */ }
+  guideShow(!seen);
+  setInterval(guideTrack, 250);
+
   machineUI(); deckUI();
   window.magnetoneComputer = { basic, state: S, mem };   // for poking around from the console
   return {

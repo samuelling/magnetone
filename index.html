@@ -172,6 +172,19 @@
       <div class="row volrow"><label for="vol">VOLUME</label><input type="range" id="vol" min="0" max="10" step="0.5" value="5"><span id="volV" class="val">5.0</span>
         <button class="btn small" id="speaker" title="Hear the tape through the recorder's speaker">Speaker</button></div>
       <p class="hint" id="deckNote"></p>
+      <div class="guide" id="guide" hidden>
+        <div class="gh"><span class="dymo">HOW TO PLAY HANGMAN</span><button class="gx" id="guideClose" aria-label="Close the walkthrough">×</button></div>
+        <ol id="guideSteps">
+          <li><b>Wake the computer.</b> It asks MEMORY SIZE?: press ENTER and it says READY.</li>
+          <li><b>Put in the Hangman cassette.</b> Tap <button class="btn small" id="gHang">Hangman</button> (also under Cassettes). The first time, the cassette is recorded particle by particle: wait for the percentage to finish. Leave the volume at 5.</li>
+          <li><b>Type <code>CLOAD</code> and press ENTER.</b> The computer switches on the recorder's motor and waits.</li>
+          <li><b>Press PLAY.</b> Two stars appear at the top right when it finds the file, and the right one blinks as it loads (about 50 s; 4× under the screen makes it about 13).</li>
+          <li><b>Type <code>RUN</code> and press ENTER</b> when READY comes back. Press 1 for one player, 2 for two (one person types a secret word, then ENTER).</li>
+          <li><b>Guess letters.</b> Seven misses and he's hanged. Y plays again.</li>
+        </ol>
+        <p class="hint">If the stars stop blinking or RUN shows garbage: press BREAK (Esc), REW, nudge the volume (4 to 7 works), and CLOAD again.</p>
+      </div>
+      <button class="linkbtn" id="guideOpen" hidden>How to play hangman</button>
     </div>
   </section>
   <section class="step open shelfbox">
