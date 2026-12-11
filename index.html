@@ -173,6 +173,7 @@
         <button class="btn small" id="mReset">Reset</button></div>
     </div>
     <div class="kbd" id="kbd" aria-label="Keyboard"></div>
+    <div class="side">
     <div class="deck" id="deck">
       <div class="deckhead"><span class="dymo">CASSETTE RECORDER</span><span class="lamp" id="motorLamp" title="Motor (the computer switches it)"></span><span class="counter" id="deckCounter">000</span></div>
       <canvas id="cass" class="cass"></canvas>
@@ -192,8 +193,17 @@
           <li><b>Guess letters.</b> Seven misses and he's hanged. Y plays again.</li>
         </ol>
         <p class="hint">If the stars stop blinking or RUN shows garbage: press BREAK (Esc), REW, nudge the volume (4 to 7 works), and CLOAD again.</p>
+        <p class="hint"><b>Quicker, from disk:</b> tap <button class="btn small" id="gDisk">Games disk</button>, then type <code>RUN "HANGMAN/BAS"</code>.</p>
       </div>
       <button class="linkbtn" id="guideOpen" hidden>How to play hangman</button>
+    </div>
+    <div class="deck drive" id="drive">
+      <div class="deckhead"><span class="dymo">DISK DRIVE</span><span class="lamp" id="driveLamp" title="Drive in use"></span><span class="counter" id="driveTrack">T--</span></div>
+      <canvas id="diskMap" class="diskmap" width="560" height="560" aria-label="The disk's magnetic surface, as far as the drive has read it"></canvas>
+      <div id="diskLabel" class="decklabel"></div>
+      <div class="row wrap drivebtns"><button class="btn small" id="dScan">Read the whole surface</button><button class="btn small" id="dProtect">Write-protect tab: off</button><button class="btn small on" id="dSound">Drive sounds</button></div>
+      <p class="hint" id="driveNote"></p>
+    </div>
     </div>
   </section>
   <section class="step open shelfbox">
@@ -214,6 +224,25 @@
         <b>To save:</b> type <code>CSAVE "A"</code>, press REC. The computer switches the recorder's motor itself.
         Loads are fussy about the volume, as they were: too low and pulses are missed, too high and ringing and hum count as pulses. On a fresh cassette, 4 to 7 works.</p>
       <p class="hint">The cassettes are particle tapes like the ones in the lab, written at draft depth (4 × 4 strata) to keep recording quick. A Hangman cassette is recorded fresh the first time you pick it.</p>
+    </div>
+  </section>
+  <section class="step open shelfbox">
+    <h2><span class="lbltext">Disks</span></h2>
+    <div class="body">
+      <div class="row wrap">
+        <button class="btn primary" id="kGames">Games disk</button>
+        <button class="btn" id="kEmpty">Formatted, empty disk</button>
+        <button class="btn" id="kRaw">Brand-new disk (not formatted)</button>
+        <label class="btn file">Open a .dsk file<input type="file" id="kOpen" accept=".dsk,.DSK,.jv1" hidden></label>
+        <button class="btn small" id="kSave">Save as .dsk</button>
+      </div>
+      <p class="hint"><b>With a disk in the drive:</b> <code>DIR</code> lists it, <code>LOAD "HANGMAN/BAS"</code> loads a program (or <code>RUN "HANGMAN/BAS"</code> to load and start it), <code>SAVE "NAME/BAS"</code> saves yours, <code>KILL "NAME/BAS"</code> removes one, <code>FREE</code> shows the space left, <code>FORMAT</code> prepares a new disk (and wipes an old one).
+        A 5¼-inch single-density disk: 35 tracks of 10 sectors, 256 bytes each, 85 KB in all.</p>
+      <p class="hint">The disk's surface is particle-modelled like the tapes. Nothing is read until the drive reads it: the picture on the drive (drawn to scale) fills in track by track, brighter where the signal is stronger, amber where the bits are mostly zeros and green where they are mostly ones. Sectors that fail their checksum are outlined in red.</p>
+      <h3 class="sub">A magnet on the disk</h3>
+      <div class="chips" id="kMag"><button data-kmag="fridge">Fridge magnet</button><button data-kmag="screwdriver">Screwdriver</button><button data-kmag="neodisc">Small neodymium</button><button data-kmag="speaker">Speaker magnet</button></div>
+      <div class="row wrap sliders" style="margin-top:6px"><label>Gap to the jacket <input type="range" id="kMagDist" min="0" max="40" step="1" value="0"> <output id="kMagDistV">touching</output></label></div>
+      <p class="hint" id="kMagNote">Pick a magnet, then tap the picture of the disk where you want to set it down.</p>
     </div>
   </section>
   <section class="step open">
@@ -297,6 +326,9 @@
     <p>The workshop has a second, much slower particle model. Its particles point in three dimensions; each sits in the steady field of its near neighbours, which is what makes tape respond in proportion to a small signal instead of all at once; and the magnetised coating's own field acts back on the particles while they are recorded, so the pattern has to be consistent with the field it makes. That field opposes short wavelengths most, and treble gets harder to record. The same section runs three checks: one particle's moment followed in time with the Landau–Lifshitz–Gilbert equation, to confirm the switching rule the engine uses; the same with heat, to confirm how switching depends on how long a field lasts; and three thousand individual particles against the engine's formula for an infinite population.</p>
     <h4>The tape computer</h4>
     <p>A 1977-style Z80 machine with a separate cassette recorder. Its BASIC is new code in the 1978 dialect, storing programs exactly as that machine did, and its tapes use the 500-baud pulse format: a clock pulse every 2 ms and, for a 1, another pulse halfway. The computer reads them the way the original ROM did, with a latch set by a comparator and checked at fixed delays after each clock pulse. The cassettes are particle tapes, so loading depends on the volume knob for physical reasons: a pulse played back from tape comes out sharpened and ringing, and too much volume turns the ringing and the recorder's hum into extra pulses.</p>
+    <h4>The disk drive</h4>
+    <p>The tape computer’s drive takes 5¼-inch single-density disks: 35 circular tracks, each cut into 10 sectors of 256 bytes. The coating is the same kind of particle as tape, with two changes. The needles point every which way in the plane, because a disk has to read the same all the way round. And there is no bias: the head’s current is simply full one way or full the other, and the data is in where it reverses. A 0 is one reversal per bit, a 1 is two (FM). Reading turns each reversal into a voltage pulse; a peak detector times the pulses, a data separator sorts short gaps from long ones, and a checksum on every sector says whether the bytes can be trusted. The inner tracks are shorter, so their pulses crowd together and come back weaker.</p>
+    <p>As with tape, a disk is kept as its history of writes, and nothing about a track is worked out until the drive reads it. The picture of the disk is the drive’s own view: tracks fill in as they are read, brighter where the signal is stronger. A magnet set on the jacket is one more entry in the history. What isn’t modelled is the track’s edges: each track is a single line of particles as wide as the head, so writing over old data leaves no ghost of it here, where a real drive leaves a faint one.</p>
     <h4>Alignment</h4>
     <p>Each format is aligned as a technician would: bias set by the overbias method, then the record EQ’s treble boost set for flat response, and the level set so a
       −6 dBFS sine reaches the tape’s maximum output level (3 % distortion).</p>

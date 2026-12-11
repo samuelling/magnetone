@@ -150,6 +150,48 @@ An optional, much slower particle model (a workshop setting). The fast model sta
   forwards through the bias turning points with a steady field: within 0.02 of the population formula (sampling noise), and
   within 0.02 with Néel–Brown hops over the barrier at the bias half-cycle's duration.
 
+## The disk drive (js/disk-core.js, js/machine/floppy.js, js/machine/dos.js)
+
+- A 5¼-inch single-sided, single-density drive for the tape computer: 35 tracks at 48 to the inch, 10 sectors of 256
+  bytes, FM at 125 kbit/s, 300 rpm. A track is 400,000 cells of 0.5 µs (0.90 µm of travel on the outer track, 0.62 µm on
+  the inner one); a bit cell is 16 of them.
+- The coating is the tape engine's particles with two differences. The needles lie in the plane with no preferred
+  direction (a disk has to read the same all the way round), so angle bins cover the half circle. And there is no bias:
+  the write current is a square wave, full one way or full the other, which is what you can do when all you need back is
+  where the reversals are.
+- Writing (`renderM`): between reversals the head current is steady, so a particle's history under one pass is a short
+  list of steady fields. For each stretch the engine needs the largest field along the particle's axis the particle saw
+  before leaving, and takes it from a range-maximum table over the head field instead of walking samples. The current
+  takes 0.3 µs to turn round, entered as a few steps. As with tape, a track is kept as its passes (each sector write, each
+  format, each magnet) and read back newest pass first.
+- Reading (`renderE`, `detectPulses`, `separate`): the head voltage by reciprocity, the preamp's noise, a 350 kHz low-pass,
+  a peak detector with a threshold, then an FM data separator working from the intervals between pulses (short-short for a
+  1, long for a 0) and following the disk's speed. Address marks are the usual FM bytes with missing clocks (FE with clock
+  C7 before a sector's header, FB before its data); headers and data carry a CRC-16.
+- What comes out of the physics: the inner tracks pack the same bits into 69 % of the length, so their pulses crowd and
+  the short-interval signal drops to 0.78 of the long-interval one on track 34, against 0.92 on track 0. Write current
+  three times the particles' median switching field saturates the whole 2.5 µm coating. Single density is forgiving of flaws: the shortest
+  wavelength on the disk is 14 µm or more, so a speck lifting the head 2 µm costs nothing; one lifting it 4 µm costs a
+  sector its CRC, and FORMAT locks that track out. Disks get about one flaw in three disks, 1.5 to 6 µm high.
+- The drive (`floppy.js`): motor spin-up (0.5 s), 40 ms a step, 15 ms to settle, the disk's angle from the computer's
+  clock, so a sector read waits for the sector to come round. A sector is written the way the controller did it: find the
+  header, wait 11 byte times, then switch the write current on for exactly the data field. Nothing on a track is computed
+  until the drive reads it; the picture of the surface is what has been read so far.
+- The filing system (`dos.js`) keeps the 1978 disk layout: the directory on track 17 (a granule map, a hash table of
+  names, then 32-byte entries), files in granules of five sectors, extents in the entry. A .dsk image (35 × 10 × 256
+  bytes, track by track) written to a disk here, or read off one, is in that layout. Directory sectors carry the old
+  "deleted data" mark, as that system's did.
+- BASIC gains `SAVE "NAME/EXT"` (`,A` for text), `LOAD` (`,R` to run), `RUN "NAME"`, `KILL`, and the words `DIR`, `FREE`
+  and `FORMAT` (also as `CMD"DIR"`). Tokenised files start with FFh. The drive works with the built-in BASIC only; a ROM
+  you load still sees only the cassette port.
+- Magnets (`Disk.addMagnet`): the same block-magnet fields as for tape, at the coating 0.4 mm under the jacket's face,
+  projected along each track. Measured here (`validation/disktest.mjs magnet`, sectors lost of 40 on four tracks): fridge
+  magnet on the jacket 10, 2 mm off 0; small neodymium on the jacket 8, 10 mm off 2, 25 mm off 0; speaker magnet on the
+  jacket 16, 30 mm off 0; magnetised screwdriver 0.
+- Not modelled: the track's edges. Each track is one line of particles as wide as the head, so there is no fringe
+  writing, no head slightly off-track, no tunnel erase, and writing over old data leaves no trace of it (measured residue
+  below −60 dB), where a real drive leaves −30 dB or so. No wear, no dust under the head, no speed drift with temperature.
+
 ## Assumed values
 
 Head gaps, spacings, coating thicknesses, particle sizes and packing fractions are typical figures, not measurements. The alignment

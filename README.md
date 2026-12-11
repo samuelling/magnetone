@@ -16,6 +16,10 @@ the microphone is on only while recording.
 - `validation/` — the comparison with the Python prototype and the calibration scripts; see its README
 - `NOTES.md` — model notes, assumptions and what's next
 
+## The disk drive
+
+The tape computer has a 5¼-inch single-density disk drive (35 tracks, 10 sectors of 256 bytes, FM). The disk's coating is particle-modelled like the tapes: unoriented needles, saturation recording, read back through a peak detector, data separator and CRC. Nothing is known about a track until the drive reads it, and the page shows the surface as far as it has been read. `DIR`, `LOAD`, `SAVE`, `RUN "NAME"`, `KILL`, `FREE`, `FORMAT`; magnets; .dsk images in and out.
+
 ## The tape computer
 
 A third view, *Tape computer*: a 1977-style Z80 home computer with a separate cassette recorder. Its BASIC is new code in the 1978 16K dialect; its tapes are 500-baud pulses on particle-modelled cassettes, read back the way the original ROM did. It comes with a new hangman game on cassette. You can load a ROM dump of your own (12 KB) to run the original BASIC on an emulated Z80 ([z80-emulator](https://github.com/lkesteloot/trs80), MIT). No ROM is included.

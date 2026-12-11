@@ -16,7 +16,7 @@ export const TOKENS = [
 const K = {}; TOKENS.forEach((t, i) => { K[t] = 0x80 + i; });
 const REMQ = 0xFB;
 // keywords that need the disk system: the 16K ROM answers ?L3 ERROR
-const DISK = new Set(['CMD', 'OPEN', 'FIELD', 'GET', 'PUT', 'CLOSE', 'LOAD', 'MERGE', 'NAME', 'KILL', 'LSET', 'RSET', 'SAVE', 'LINE', 'DEF', 'FN',
+const DISK = new Set(['OPEN', 'FIELD', 'GET', 'PUT', 'CLOSE', 'MERGE', 'NAME', 'LSET', 'RSET', 'LINE', 'DEF', 'FN',
   'INSTR', 'TIME$', 'CVI', 'CVS', 'CVD', 'EOF', 'LOC', 'LOF', 'MKI$', 'MKS$', 'MKD$'].map(k => K[k]));
 export const ERR = { 1: 'NF', 2: 'SN', 3: 'RG', 4: 'OD', 5: 'FC', 6: 'OV', 7: 'OM', 8: 'UL', 9: 'BS', 10: 'DD', 11: '/0', 12: 'ID', 13: 'TM', 14: 'OS', 15: 'LS', 16: 'ST', 17: 'CN', 18: 'NR', 19: 'RW', 20: 'UE', 21: 'MO', 22: 'FD', 23: 'L3' };
 const ERRN = Object.fromEntries(Object.entries(ERR).map(([n, c]) => [c, +n]));
@@ -263,7 +263,15 @@ class P {
         return;
       }
       case 'TRON': case 'TROFF': out.push({ s: kw }); return;
-      case 'RUN': out.push({ s: 'RUN', n: this.atEnd() ? null : this.lineNum() }); return;
+      case 'RUN': if (this.peek() && this.peek().k === 'str') { out.push({ s: 'LOAD', e: { op: 'str', v: this.next().v }, run: true }); return; }
+        out.push({ s: 'RUN', n: this.atEnd() ? null : this.lineNum() }); return;
+      case 'SAVE': case 'LOAD': {
+        const e = this.expr(), want = kw === 'SAVE' ? 'A' : 'R'; let flag = false;
+        if (this.eatCh(',')) { const a = this.next(); if (!a || a.k !== 'id' || a.name !== want) fail('SN'); flag = true; }
+        out.push(kw === 'SAVE' ? { s: 'SAVE', e, ascii: flag } : { s: 'LOAD', e, run: flag }); return;
+      }
+      case 'KILL': out.push({ s: 'KILL', e: this.expr() }); return;
+      case 'CMD': out.push({ s: 'CMD', e: this.expr() }); return;
       case 'LIST': case 'LLIST': case 'DELETE': {
         let a = null, b = null, dash = false;
         if (!this.atEnd()) {
@@ -346,7 +354,8 @@ export class Basic {
   }
   breakKey() {
     const was = this.state;
-    if (was === 'run' || was === 'input' || was === 'cload' || was === 'csave' || was === 'list') {
+    if (was === 'run' || was === 'input' || was === 'cload' || was === 'csave' || was === 'list' || was === 'disk') {
+      this.diskTok = null;
       const ln = this.pc && (was === 'run' || was === 'input') ? this.lineAt(this.pc.li) : -1;
       this.stopTape();
       this.cont = ln >= 0 ? { ...this.pc, si: Math.max(0, this.pc.si - (was === 'input' ? 1 : 0)) } : null;
@@ -397,7 +406,9 @@ export class Basic {
     }
     if (s.trim() === '') { this.putc(62); return; }
     let stmts;
-    try { stmts = parseLine(crunch(s)); } catch (e) { if (e instanceof BasicError) { this.error(e.code); return; } throw e; }
+    const w = s.trim().toUpperCase();
+    if (/^(DIR|FREE|FORMAT(\s+[A-Z][A-Z0-9]*)?)$/.test(w)) stmts = [{ s: 'CMD', e: { op: 'str', v: w } }];   // the DOS's own words
+    else try { stmts = parseLine(crunch(s)); } catch (e) { if (e instanceof BasicError) { this.error(e.code); return; } throw e; }
     this.direct = { n: -1, stmts };
     this.pc = { li: -1, si: 0 }; this.state = 'run';
   }
@@ -652,6 +663,25 @@ export class Basic {
       case 'DELETE': { if (st.a === null) fail('FC'); this.deleteLines(st.dash ? (st.a ?? 0) : st.a, st.b ?? st.a); this.state = 'ready'; this.prompt(); return; }
       case 'NEW': this.lines = []; this.clearVars(); this.cont = null; this.state = 'ready'; this.prompt(); return;
       case 'CONT': if (!this.cont) fail('CN'); this.pc = { ...this.cont }; return;
+      case 'SAVE': {
+        const spec = this.str(this.eval(st.e)); let bytes;
+        if (st.ascii) bytes = Uint8Array.from(this.lines.map(l => `${l.n} ${list(l.b)}\r`).join(''), c => c.charCodeAt(0) & 255);
+        else { const im = this.image(); bytes = new Uint8Array(im.length); bytes[0] = 0xFF; bytes.set(im.subarray(0, im.length - 1), 1); }
+        return this.diskOp(dos => dos.save(spec, bytes));
+      }
+      case 'LOAD': { const spec = this.str(this.eval(st.e)); return this.diskOp(dos => dos.load(spec), bytes => this.loaded(bytes, st.run)); }
+      case 'KILL': { const spec = this.str(this.eval(st.e)); return this.diskOp(dos => dos.kill(spec)); }
+      case 'CMD': {
+        const c = this.str(this.eval(st.e)).trim().toUpperCase();
+        if (c === 'DIR') return this.diskOp(dos => dos.dir(), d => this.showDir(d));
+        if (c === 'FREE') return this.diskOp(dos => dos.dir(), d => this.print(`${d.free} GRANULES FREE (${d.free * 1280} BYTES)\r`));
+        if (c.startsWith('FORMAT')) {
+          this.newlineIfNeeded(); this.print('FORMATTING ');
+          return this.diskOp(dos => dos.format(c.slice(6).trim() || 'MAGNETON', (ph, t, ok) => { if (ph === 'V' && t === 0) this.print('\rVERIFYING  '); this.print(ok ? '.' : 'X'); }),
+            r => { this.print(`\rFORMATTED. ${r.free} GRANULES FREE${r.locked.length ? `, ${r.locked.length} BAD TRACK${r.locked.length > 1 ? 'S' : ''} LOCKED OUT` : ''}\r`); });
+        }
+        fail('FC'); return;
+      }
       case 'CLOAD': return this.doCload(st);
       case 'CSAVE': return this.doCsave(st);
       case 'AUTO': this.auto = { n: st.a, inc: st.b }; this.state = 'ready'; this.print(String(st.a).padStart(5) + ' '); this.edit = ''; return;
@@ -769,6 +799,45 @@ export class Basic {
       if (r.i >= this.lines.length || this.lines[r.i].n > r.to) { this.state = 'ready'; this.prompt(); return; }
       const l = this.lines[r.i++]; this.print(`${l.n} ${list(l.b)}\r`);
     }
+  }
+  // ------------------------------------------------ disk
+  // start something on the drive; the program waits (state 'disk') until it is done
+  diskOp(run, done) {
+    const dos = this.io.dos; if (!dos) fail('L3');
+    const tok = this.diskTok = {}; this.state = 'disk';
+    const fin = (r, err) => {
+      if (this.diskTok !== tok) return;
+      this.diskTok = null; this.state = 'run';
+      try { if (err) throw err; if (done) done(r); } catch (e) {
+        if (e instanceof BasicError) { this.error(e.code); return; }
+        if (!(e && e.dos)) console.error(e);
+        this.newlineIfNeeded(); this.print(`${e && e.dos ? e.message : 'DISK I/O ERROR'}\r`); this.cont = null; this.state = 'ready'; this.prompt();
+      }
+    };
+    run(dos).then(r => fin(r, null), e => fin(null, e || new Error('disk')));
+  }
+  // a file read from disk becomes the program: tokenised (first byte FF) or plain text, one line per line
+  loaded(bytes, run) {
+    if (bytes[0] === 0xFF) this.fromImage(bytes.subarray(1));
+    else {
+      const text = String.fromCharCode(...bytes.subarray(0, Math.min(bytes.length, 60000))), keep = this.lines; this.lines = [];
+      for (const ln of text.split(/[\r\n]+/)) {
+        if (!ln.trim() || ln.charCodeAt(0) === 0x1A) continue;
+        const m = /^\s*(\d+)\s?(.*)$/.exec(ln);
+        if (!m || /[\x00-\x08\x80-\xff]/.test(ln)) { this.lines = keep; const e = new Error('NOT A BASIC PROGRAM'); Object.defineProperty(e, 'dos', { value: true }); throw e; }
+        this.storeLine(+m[1], m[2]);
+      }
+    }
+    this.clearVars(); this.cont = null;
+    if (run && this.lines.length) { this.onErr = 0; this.inErr = false; this.pc = { li: 0, si: 0 }; this.newlineIfNeeded(); return; }
+    this.state = 'ready'; this.prompt();
+  }
+  showDir(d) {
+    const files = d.files.filter(f => !f.sys && !f.hidden);
+    this.newlineIfNeeded(); this.print(`DISK: ${d.name}   ${d.date}\r`);
+    files.forEach((f, i) => { this.print(`${f.name.padEnd(13)}${String(f.size).padStart(6)}  `); if (i % 3 === 2) this.putc(13); });
+    this.newlineIfNeeded();
+    this.print(`${files.length} FILE${files.length === 1 ? '' : 'S'}, ${d.free} GRANULES FREE (${d.free * 1280} BYTES)\r`);
   }
   // ------------------------------------------------ tape
   stopTape() { if (this.io.relay) this.io.relay(false); this.cload = null; this.csave = null; this.mem[0x3C3E] = 0x20; this.mem[0x3C3F] = 0x20; }

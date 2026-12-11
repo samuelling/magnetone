@@ -1,6 +1,7 @@
 // Recording worker: each job records a run of tape cells and plays them back through the layer filters.
 import * as T from './tape-core.js';
 import * as S from './spin.js';
+import * as DK from './disk-core.js';
 
 const FIR = 8192, NFFT = 32768;   // chunks are 16384 cells (render.js)
 let key = null, model = null, spectra = null, params = null;
@@ -107,6 +108,9 @@ self.onmessage = e => {
       const cols = 256, L = model.L, vis = new Float32Array(cols * L), step = d.count / cols;
       for (let c = 0; c < cols; c++) { const i = Math.floor(c * step), st = Mx.length / d.count | 0; for (let l = 0; l < L; l++) vis[c * L + l] = Mx[i * st + l]; }
       self.postMessage({ type: 'tape', id: d.id, y, vis, L }, [y.buffer, vis.buffer]);
+    } else if (d.type === 'disk') {
+      const e = DK.renderE(d.p, d.t, d.passes, d.i0, d.count, d.seed, d.flaws);
+      self.postMessage({ type: 'disk', id: d.id, e }, [e.buffer]);
     } else if (d.type === 'measure') {
       self.postMessage({ type: 'measure', id: d.id, result: measures[d.what](d.params, d.opts || {}) });
     }

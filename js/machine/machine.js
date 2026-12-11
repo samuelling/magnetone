@@ -6,6 +6,10 @@ import * as C from './cassette.js';
 import { Basic } from './basic.js';
 import { Screen } from './screen.js';
 import { audioCtx, wavBlob } from '../audio.js';
+import * as DK from '../disk-core.js';
+import { Disk, Drive } from './floppy.js';
+import { Dos, DriveIO, RamIO, buildImage } from './dos.js';
+import { MAGNETS } from '../magnet.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const FMT = T.formatById('cass1');
@@ -54,6 +58,41 @@ export function initMachine({ pool, lab }) {
   };
   const basic = new Basic(io);
   basic.boot();
+
+  // ------------------------------------------------------------ the disk drive: its own clock, sounds, and the DOS
+  const sleepers = []; let simT = 0, mapDirty = true, mapAt = 0, headAng = 0;
+  const clock = { now: () => simT, sleep: sec => new Promise(res => sleepers.push({ at: simT + Math.max(0, sec), res })) };
+  const dsound = {
+    on: true, hum: null,
+    noise(c) { if (!this.buf) { this.buf = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = this.buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } return this.buf; },
+    step() {   // the stepper: a dull knock and a click
+      if (!this.on) return;
+      const c = audioCtx(), t = c.currentTime, n = c.createBufferSource(), bp = c.createBiquadFilter(), g = c.createGain(), o = c.createOscillator(), g2 = c.createGain();
+      n.buffer = this.noise(c); bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 1.4; g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+      n.connect(bp).connect(g).connect(c.destination); n.start(t, Math.random() * 0.5); n.stop(t + 0.04);
+      o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(62, t + 0.035); g2.gain.setValueAtTime(0.22, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      o.connect(g2).connect(c.destination); o.start(t); o.stop(t + 0.05);
+    },
+    motor(on) {   // the spindle: a low whirr, and the jacket's liner brushing the disk once a turn
+      if (on && this.on && !this.hum) {
+        const c = audioCtx(), t = c.currentTime, n = c.createBufferSource(), lp = c.createBiquadFilter(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain(), o = c.createOscillator(), og = c.createGain();
+        n.buffer = this.noise(c); n.loop = true; lp.type = 'lowpass'; lp.frequency.value = 520; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05, t + 0.4);
+        lfo.frequency.value = 5; lg.gain.value = 0.02; lfo.connect(lg).connect(g.gain);
+        o.type = 'triangle'; o.frequency.value = 97; og.gain.setValueAtTime(0.0001, t); og.gain.linearRampToValueAtTime(0.018, t + 0.4);
+        n.connect(lp).connect(g).connect(c.destination); o.connect(og).connect(c.destination); n.start(); lfo.start(); o.start();
+        this.hum = { n, lfo, o, g, og };
+      } else if (!on && this.hum) {
+        const c = audioCtx(), t = c.currentTime, h = this.hum; this.hum = null;
+        h.g.gain.cancelScheduledValues(t); h.g.gain.setTargetAtTime(0.0001, t, 0.15); h.og.gain.setTargetAtTime(0.0001, t, 0.15);
+        setTimeout(() => { try { h.n.stop(); h.lfo.stop(); h.o.stop(); } catch (e) { /* already stopped */ } }, 900);
+      }
+    },
+  };
+  const drive = new Drive({ pool, clock, hooks: {
+    step: () => { dsound.step(); mapDirty = true; }, motor: on => { dsound.motor(on); mapDirty = true; },
+    busy: on => { $('#driveLamp').classList.toggle('on', on); }, change: () => { mapDirty = true; },
+  } });
+  io.dos = new Dos(new DriveIO(drive));
 
   // ------------------------------------------------------------ the recorder
   const D = S.deck;
@@ -159,11 +198,17 @@ export function initMachine({ pool, lab }) {
       catchUp(); screen.cursor = -1;
     }
     screen.draw(mem);
+    // the drive's clock runs at the computer's speed
+    simT += dt;
+    if (sleepers.length) for (let i = sleepers.length - 1; i >= 0; i--) if (sleepers[i].at <= simT) sleepers.splice(i, 1)[0].res();
+    drive.idle();
+    if (drive.motor) headAng = drive.angle() / DK.NCELL * 2 * Math.PI;
+    if ((mapDirty || drive.motor) && t - mapAt > 66) { mapAt = t; mapDirty = false; drawDisk(); }
     if (D.motor && D.playing && !D.busy) { counterUI(); loadNote(); }
     if (S.running) requestAnimationFrame(frame);
   }
   function start() { if (!S.running) { S.running = true; S.last = 0; requestAnimationFrame(frame); } }
-  function stop() { S.running = false; stopSpeaker(); }
+  function stop() { S.running = false; stopSpeaker(); dsound.motor(false); }
 
   // ------------------------------------------------------------ keyboard
   function press(name, isDown) {
@@ -291,13 +336,18 @@ export function initMachine({ pool, lab }) {
 
   // ------------------------------------------------------------ cassettes
   const made = new Map();
-  async function programTape(name, url, letter) {
-    if (made.has(name)) { setTape(made.get(name), name); return; }
+  // a program's text as the computer keeps it in memory
+  async function tokenise(url) {
     const text = await (await fetch(url)).text();
     const scratch = new Basic({ mem: new Uint8Array(65536), mode32() {}, relay() {} });
     for (const l of text.trim().split(/\r?\n/)) { const m = /^(\d+)\s?(.*)$/.exec(l); if (m) scratch.storeLine(+m[1], m[2]); }
+    return scratch.image();
+  }
+  async function programTape(name, url, letter) {
+    if (made.has(name)) { setTape(made.get(name), name); return; }
+    const image = await tokenise(url);
     const t = newTape(name); setTape(t, name);
-    await writeTape(C.encodeBytes(C.basicFile(letter, scratch.image())), Math.round(2 * C.FS), `${name} (CSAVE"${letter}")`);
+    await writeTape(C.encodeBytes(C.basicFile(letter, image)), Math.round(2 * C.FS), `${name} (CSAVE"${letter}")`);
     made.set(name, t); D.pos = 0; deckUI();
   }
   $('#cHang').onclick = () => programTape('Hangman', 'programs/hangman.bas', 'H');
@@ -328,6 +378,117 @@ export function initMachine({ pool, lab }) {
   };
   $('#cSaveWav').onclick = () => { if (D.play.length) download(wavBlob([D.play.map(v => v * 0.5)]), (D.label || 'cassette').replace(/[^\w -]/g, '') + '.wav'); };
   function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+
+  // ------------------------------------------------------------ disks
+  // The picture of the surface: what the drive has read so far, track by track. Brightness is signal strength; amber where
+  // the bits are mostly zeros (one flux change a bit), green where they are mostly ones (two).
+  // drawn to scale: the disk is 133 mm across, the 35 tracks a band 18 mm wide
+  const MAP = 560, MC = MAP / 2, MR = 272, PXM = MR / 0.0667, BAND = DK.PITCH * PXM, R_OUT = (DK.R0 + DK.PITCH / 2) * PXM, R_IN = R_OUT - DK.TRACKS * BAND;
+  const mapTrk = new Int8Array(MAP * MAP).fill(-1), mapBin = new Int16Array(MAP * MAP), mapRad = new Float32Array(MAP * MAP);
+  for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) {
+    const dx = x + 0.5 - MC, dy = y + 0.5 - MC, r = Math.hypot(dx, dy), o = y * MAP + x; mapRad[o] = r;
+    if (r >= R_IN && r < R_OUT) { mapTrk[o] = Math.min(DK.TRACKS - 1, Math.floor((R_OUT - r) / BAND)); let a = Math.atan2(-dy, dx); if (a < 0) a += 2 * Math.PI; mapBin[o] = Math.min(399, Math.floor(a / (2 * Math.PI) * 400)); }
+  }
+  const mapCtx = $('#diskMap').getContext('2d'), mapImg = mapCtx.createImageData(MAP, MAP);
+  function drawDisk() {
+    const disk = drive.disk, d = mapImg.data;
+    for (let o = 0; o < MAP * MAP; o++) {
+      const k = o * 4, t = mapTrk[o], r = mapRad[o]; let R = 17, G = 15, B = 14;
+      if (disk && r < MR) {
+        if (r < 0.0143 * PXM) { R = 8; G = 8; B = 8; }                        // the hole
+        else if (t < 0) { R = 58; G = 40; B = 27; }                           // oxide outside the tracks
+        else {
+          const tr = disk.tracks[t], bin = mapBin[o], c = bin >> 2;
+          if (!tr.mapOk[c]) { const h = ((o * 2654435761) >>> 28) & 3; R = 44 + h; G = 33 + h; B = 26 + h; }   // not read yet
+          else {
+            const rms = tr.map[bin * 2], dens = tr.map[bin * 2 + 1];
+            if (rms < 0.04) { R = 20; G = 14; B = 11; }                         // read, and nothing there
+            else { const b = 0.14 + 0.86 * Math.min(1, rms / 0.5) ** 0.7, f = Math.max(0, Math.min(1, (dens - 0.95) / 1.0)); R = (255 - 135 * f) * b; G = (176 + 79 * f) * b; B = (64 + 106 * f) * b; }
+          }
+        }
+      }
+      d[k] = R; d[k + 1] = G; d[k + 2] = B; d[k + 3] = 255;
+    }
+    mapCtx.putImageData(mapImg, 0, 0);
+    const g = mapCtx;
+    if (!disk) { g.fillStyle = '#8d8b84'; g.font = '600 19px Futura, "Century Gothic", sans-serif'; g.textAlign = 'center'; g.fillText('NO DISK', MC, MC + 5); driveUI(); return; }
+    // sectors that failed: red arcs
+    g.lineWidth = Math.max(1.5, BAND * 0.8); g.strokeStyle = 'rgba(255,59,47,.6)';
+    for (const tr of disk.tracks) for (let sct = 0; sct < DK.SECTORS; sct++) if (tr.status[sct] > 1) {
+      const a0 = (10 + 305 * sct) * 128 / DK.NCELL * 2 * Math.PI, a1 = (10 + 305 * (sct + 1)) * 128 / DK.NCELL * 2 * Math.PI, rad = R_OUT - (tr.t + 0.5) * BAND;
+      g.beginPath(); g.arc(MC, MC, rad, -a0, -a1, true); g.stroke();
+    }
+    // where magnets were set down
+    g.setLineDash([5, 4]); g.strokeStyle = '#9ad7ff'; g.lineWidth = 1.5;
+    for (const m of disk.marks) { const rp = m.r * PXM, x = MC + rp * Math.cos(m.theta), y = MC - rp * Math.sin(m.theta), sz = ({ fridge: 0.05, screwdriver: 0.004, neodisc: 0.01, speaker: 0.06 }[m.kind] || 0.01) * PXM; g.beginPath(); g.arc(x, y, Math.max(3, sz / 2), 0, 7); g.stroke(); }
+    g.setLineDash([]);
+    // hub ring, index hole, and the head: a dot on its track (sweeping round the picture while the disk turns)
+    g.strokeStyle = '#b9b9b4'; g.lineWidth = 4; g.beginPath(); g.arc(MC, MC, 0.0165 * PXM, 0, 7); g.stroke();
+    g.fillStyle = '#0a0a0a'; g.beginPath(); g.arc(MC + 0.0254 * PXM, MC, 5, 0, 7); g.fill();
+    const hr = R_OUT - (drive.track + 0.5) * BAND;
+    if (drive.motor) { g.fillStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.moveTo(MC, MC); g.arc(MC, MC, R_OUT, -headAng, -headAng + 0.5, false); g.closePath(); g.fill(); }
+    g.fillStyle = drive.active ? '#ff5a1f' : '#f3ead8'; g.beginPath(); g.arc(MC + hr * Math.cos(headAng), MC - hr * Math.sin(headAng), 5, 0, 7); g.fill();
+    driveUI();
+  }
+  function driveUI(msg) {
+    const disk = drive.disk;
+    $('#diskLabel').textContent = disk ? `${disk.label}${disk.writeProtect ? ' · write-protected' : ''}${disk.formatted ? '' : ' · not formatted'}` : 'No disk in the drive';
+    $('#driveTrack').textContent = 'T' + String(drive.track).padStart(2, '0');
+    $('#dProtect').textContent = `Write-protect tab: ${disk && disk.writeProtect ? 'on' : 'off'}`; $('#dProtect').classList.toggle('on', !!(disk && disk.writeProtect));
+    if (msg !== undefined) $('#driveNote').textContent = msg;
+  }
+  function setDisk(disk, msg) { drive.insert(disk); disk.onChange = () => { mapDirty = true; }; mapDirty = true; driveUI(msg !== undefined ? msg : 'Disk in. Type DIR to see what is on it.'); }
+  const disks = new Map();
+  async function gamesDisk() {
+    if (!disks.has('games')) {
+      const file = async url => { const im = await tokenise(url), b = new Uint8Array(im.length); b[0] = 0xFF; b.set(im.subarray(0, im.length - 1), 1); return b; };
+      const ram = await buildImage('GAMES', [['HANGMAN/BAS', await file('programs/hangman.bas')], ['KALEIDO/BAS', await file('programs/kaleido.bas')]]);
+      disks.set('games', Disk.fromSectors('Games disk', (t, sct) => ram.sector(t, sct)));
+    }
+    setDisk(disks.get('games'), 'Games disk in. Type DIR, or RUN "HANGMAN/BAS".');
+  }
+  $('#kGames').onclick = gamesDisk; $('#gDisk').onclick = gamesDisk;
+  $('#kEmpty').onclick = async () => { const ram = await buildImage('MYDISK', []); setDisk(Disk.fromSectors('My disk', (t, sct) => ram.sector(t, sct)), 'A formatted, empty disk. SAVE "NAME/BAS" puts your program on it.'); };
+  $('#kRaw').onclick = () => setDisk(new Disk({ label: 'New disk' }), 'A brand-new disk: nothing on it at all. Type FORMAT before using it.');
+  $('#kOpen').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return; e.target.value = '';
+    const b = new Uint8Array(await f.arrayBuffer());
+    if (b.length !== DK.TRACKS * DK.SECTORS * DK.SECSIZE) { driveUI(`That file is ${b.length} bytes. This drive takes 35-track single-density images (.dsk in the plain "JV1" layout, 89,600 bytes).`); return; }
+    const ram = new RamIO(b); setDisk(Disk.fromSectors(f.name.replace(/\.[^.]*$/, ''), (t, sct) => ram.sector(t, sct)), 'Written onto a fresh disk. Type DIR.');
+  };
+  let surveying = false;
+  async function survey(then) {
+    const disk = drive.disk;
+    if (!disk || surveying) return null;
+    if (!disk.formatted) { driveUI('This disk has never been written: there is nothing to read.'); return null; }
+    surveying = true; driveUI('Reading the whole surface: track 1 of 35…');
+    try {
+      const r = await drive.survey(t => driveUI(`Reading the whole surface: track ${Math.min(35, t + 2)} of 35…`));
+      driveUI(r.bad.length ? `${r.bad.length} of 350 sectors can't be read (outlined in red).` : 'All 350 sectors read cleanly.');
+      return r;
+    } catch (err) { driveUI('Stopped: ' + (err.message === 'NR' ? 'the disk was taken out.' : err.message)); return null; } finally { surveying = false; mapDirty = true; }
+  }
+  $('#dScan').onclick = () => survey();
+  $('#kSave').onclick = async () => {
+    const disk = drive.disk, r = await survey(); if (!r) return;
+    download(new Blob([r.image]), (disk.label || 'disk').replace(/[^\w -]/g, '') + '.dsk');
+    driveUI(`Saved as a .dsk file${r.bad.length ? `; ${r.bad.length} unreadable sectors are filled with what could be read` : ''}.`);
+  };
+  $('#dProtect').onclick = () => { if (drive.disk) { drive.disk.writeProtect = !drive.disk.writeProtect; driveUI(); } };
+  $('#dSound').onclick = () => { dsound.on = !dsound.on; $('#dSound').classList.toggle('on', dsound.on); if (!dsound.on) dsound.motor(false); };
+  // a magnet: pick one, then tap the picture where it is set down
+  let kmag = null;
+  $$('#kMag button').forEach(b => b.onclick = () => { kmag = kmag === b.dataset.kmag ? null : b.dataset.kmag; $$('#kMag button').forEach(x => x.classList.toggle('on', x.dataset.kmag === kmag)); $('#kMagNote').textContent = kmag ? `${MAGNETS[kmag].name}: ${MAGNETS[kmag].note}. Now tap the picture of the disk where you want to set it down.` : 'Pick a magnet, then tap the picture of the disk where you want to set it down.'; });
+  $('#kMagDist').oninput = () => { const v = +$('#kMagDist').value; $('#kMagDistV').textContent = v ? `${v} mm` : 'touching'; };
+  $('#diskMap').addEventListener('pointerdown', e => {
+    const disk = drive.disk; if (!disk) return;
+    if (!kmag) { $('#kMagNote').textContent = 'Pick a magnet first (below, under Disks), then tap the disk.'; return; }
+    const rc = e.currentTarget.getBoundingClientRect(), x = (e.clientX - rc.left) / rc.width * MAP - MC, y = (e.clientY - rc.top) / rc.height * MAP - MC;
+    const r = Math.hypot(x, y) / PXM, dist = +$('#kMagDist').value * 1e-3, res = disk.addMagnet(kmag, r, Math.atan2(-y, x), dist);
+    const msg = `${MAGNETS[kmag].name} set down ${dist ? `${dist * 1e3} mm above` : 'on'} the jacket and lifted off: up to ${(res.peak * 40).toFixed(res.peak * 40 < 10 ? 1 : 0)} kA/m at the coating (its particles switch at about 24). ` +
+      (res.tracks ? `Strong enough to disturb ${res.tracks} track${res.tracks > 1 ? 's' : ''}. Read the surface, or load something, to see what survived.` : 'Too weak to switch anything.');
+    $('#kMagNote').textContent = msg; driveUI(res.tracks ? 'A magnet has been near this disk.' : undefined); mapDirty = true;
+  });
 
   // ------------------------------------------------------------ machine controls
   function machineUI() {
@@ -375,9 +536,9 @@ export function initMachine({ pool, lab }) {
   setInterval(guideTrack, 250);
 
   machineUI(); deckUI();
-  window.magnetoneComputer = { basic, state: S, mem };   // for poking around from the console
+  window.magnetoneComputer = { basic, state: S, mem, drive };   // for poking around from the console
   return {
-    show() { start(); deckUI(); },
+    show() { start(); deckUI(); mapDirty = true; },
     hide() { stop(); },
     // a cassette coming back from the lab (magnets, shelf…): re-read what it now plays
     returned(t) { if (D.tape === t) { refreshPlay(); deckUI('Back from the lab.'); } },
