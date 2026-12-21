@@ -150,6 +150,28 @@ An optional, much slower particle model (a workshop setting). The fast model sta
   forwards through the bias turning points with a steady field: within 0.02 of the population formula (sampling noise), and
   within 0.02 with Néel–Brown hops over the barrier at the bias half-cycle's duration.
 
+## The software library (programs/*.bas)
+
+- All new, written for the tape computer's 1978 BASIC: hangman, Snake, Breakout, Lunar Lander, Life, Mandelbrot, The
+  Tape Vault (an adventure), Daisy Bell and Speed (machine code), Kaleidoscope. Each card on the page records it onto a
+  cassette under its letter (`CLOAD"S"`); all are on the Games disk; the real-recorder panel plays any one, or all of
+  them three seconds apart (a compilation tape), out of the Mac.
+- The period tricks they use: the screen as the data structure (Snake PEEKs video memory for collisions); graphics
+  drawn by PRINTing strings of graphics characters rather than SETting blocks (Breakout's bricks and paddle); two boards
+  in one array, column sums and a rule table (Life: about 3.5 s a generation at 1×, 0.9 s at 4×); symmetry and the
+  cardioid/bulb test (Mandelbrot: 102 s at 1×); a two-word parser reading three letters a word (Vault).
+- Sound: OUT 255 sets the cassette jack's level, as on the original, and an amplifier on the jack plays it (the *Amp*
+  button, on by default). From BASIC that is a buzz at whatever rate the loop runs.
+- Machine code: `USR` runs Z80 code on the same emulator as ROM mode, from the address in 16526–16527, the period's
+  convention. CALL 0A7FH fetches the argument into HL and JP 0A9AH hands HL back, as the ROM did; a plain RET returns the
+  argument. A routine longer than about 11 ms pauses the program; the statement runs again when the code returns, so
+  `X=USR(0)` on its own is the safe form. The cassette port's changes are timed in T-states, so pitches are exact: Daisy
+  Bell's 58 bytes play every note within 4 cents (G5 at 782 Hz against 784), read back off the page's own amplifier.
+- Speed: filling the screen takes 1.4 s in BASIC and 12 ms in machine code; one frame of the wave pattern takes about
+  1.5 s in BASIC and 44 ms in machine code.
+- The interpreter runs 1,500 statements a second at 1×. That is a modelling choice, not a measurement of the 1978 ROM
+  (which varied a great deal with the statement); the Z80 runs at its true 1.774 MHz.
+
 ## A real cassette recorder (js/machine/linein.js)
 
 - With *Use a real recorder* on, the tape computer's CSAVE plays its pulses out of the browser's audio output, and CLOAD

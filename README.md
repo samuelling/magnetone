@@ -16,6 +16,10 @@ the microphone is on only while recording.
 - `validation/` — the comparison with the Python prototype and the calibration scripts; see its README
 - `NOTES.md` — model notes, assumptions and what's next
 
+## The software library
+
+Ten new programs for the tape computer, on cassettes and on its Games disk: hangman, Snake, Breakout, Lunar Lander, Life, Mandelbrot, The Tape Vault (a small adventure), Kaleidoscope, and two in machine code: Daisy Bell (58 bytes of Z80 that sing through the cassette jack, where BASIC can only buzz) and Speed (the same jobs in BASIC and machine code side by side). `USR` runs real Z80 code; `OUT 255` drives an amplifier on the cassette jack.
+
 ## A real cassette recorder
 
 The tape computer can use a real cassette recorder on the Mac's audio jacks: CSAVE (or *Play hangman out of the Mac*) records onto a real cassette, and CLOAD loads from it through the audio input, which is open only while loading. A conditioner and a flywheel data separator stand between the input and the computer's 1977 reader, so wrong polarity, speed error, hum, hiss and dropouts that would have sunk the original port still load.

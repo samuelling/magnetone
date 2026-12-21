@@ -240,7 +240,7 @@
       <div id="deckLabel" class="decklabel"></div>
       <div class="transport"><button id="tRec" class="rec">REC</button><button id="tPlay">PLAY</button><button id="tRew">REW</button><button id="tFf">F.FWD</button><button id="tStop">STOP</button></div>
       <div class="row volrow"><label for="vol">VOLUME</label><input type="range" id="vol" min="0" max="10" step="0.5" value="5"><span id="volV" class="val">5.0</span>
-        <button class="btn small" id="speaker" title="Hear the tape through the recorder's speaker">Speaker</button></div>
+        <button class="btn small" id="speaker" title="Hear the tape through the recorder's speaker">Speaker</button><button class="btn small on" id="amp" title="An amplifier on the cassette jack: the computer's sound (OUT 255,1 and OUT 255,2)">Amp</button></div>
       <p class="hint" id="deckNote"></p>
       <div class="guide" id="guide" hidden>
         <div class="gh"><span class="dymo">HOW TO PLAY HANGMAN</span><button class="gx" id="guideClose" aria-label="Close the walkthrough">×</button></div>
@@ -283,7 +283,10 @@
       <p class="hint"><b>To load:</b> type <code>CLOAD</code> and ENTER, then press PLAY. Two stars appear at the top right when the computer finds the file, and the right one blinks as it loads; then type <code>RUN</code>.
         <b>To save:</b> type <code>CSAVE "A"</code>, press REC. The computer switches the recorder's motor itself.
         Loads are fussy about the volume, as they were: too low and pulses are missed, too high and ringing and hum count as pulses. On a fresh cassette, 4 to 7 works.</p>
-      <p class="hint">The cassettes are particle tapes like the ones in the lab, written at draft depth (4 × 4 strata) to keep recording quick. A Hangman cassette is recorded fresh the first time you pick it.</p>
+      <p class="hint">The cassettes are particle tapes like the ones in the lab, written at draft depth (4 × 4 strata) to keep recording quick. A cassette is recorded fresh the first time you pick it, which takes a while for the long programs; the disk is quicker.</p>
+      <h3 class="sub">The software library</h3>
+      <p class="hint">All new, written for this machine in its 1978 BASIC: what fits in 16K and a 1.77 MHz Z80. Pick one to record it onto a cassette; they are all on the Games disk too (<code>RUN "SNAKE/BAS"</code>). The letter is the name it was saved under, so a cassette holding several finds the right one with <code>CLOAD"S"</code>.</p>
+      <div class="proglist" id="progList"></div>
     </div>
   </section>
   <section class="step open shelfbox" id="realdeck">
@@ -294,9 +297,9 @@
       <ol class="rsteps">
         <li><b>Wire it up.</b> Mac headphone jack → the recorder’s <i>line in</i> (or <i>mic in</i>, with the level below turned well down). The recorder’s <i>ear</i> or <i>line out</i> → the Mac’s audio input. Most Macs have no line input: a USB audio adapter with a mic or line jack is the easy way; a MacBook’s headset jack works through a TRRS splitter.</li>
         <li><b>Record hangman.</b> Cassette in, wound past the leader. Press <i>record</i> on the recorder, then
-          <button class="btn small" id="rPlayHang">Play hangman out of the Mac</button> (55 s). Or turn on <i>Use a real recorder</i> and <code>CSAVE"H"</code> any program you have in the computer.
+          <select id="rProg"></select> <button class="btn small" id="rPlayHang">Play it out of the Mac</button> <span id="rLen"></span>. Or turn on <i>Use a real recorder</i> and <code>CSAVE"H"</code> any program you have in the computer.
           <div class="row wrap sliders"><label>Output level <input type="range" id="rLevel" min="-30" max="0" step="1" value="-12"> <output id="rLevelV">−12 dB</output></label>
-          <button class="btn small" id="rWav">Download the signal as a WAV</button></div></li>
+          <button class="btn small" id="rWav">Download it as a WAV</button></div></li>
         <li><b>Set the playback level.</b> Rewind, choose the input, press <button class="btn small" id="rTest">Test the level</button>, press <i>play</i> on the recorder and turn its volume until the meter sits in the green and says it hears pulses. Then stop the test and rewind.
           <div class="row wrap"><label>Input <select id="rDev"><option value="">Default input</option></select></label></div>
           <div class="rmeter"><i id="rBar"></i><b></b></div></li>

@@ -305,6 +305,7 @@ export function parseLine(bytes) {
 }
 
 // ------------------------------------------------------------------ the machine's BASIC
+const USR_PAUSE = { usr: true };   // thrown when machine code is still running at the end of a moment
 export class Basic {
   constructor(io) {
     this.io = io; this.mem = io.mem;
@@ -354,7 +355,8 @@ export class Basic {
   }
   breakKey() {
     const was = this.state;
-    if (was === 'run' || was === 'input' || was === 'cload' || was === 'csave' || was === 'list' || was === 'disk') {
+    if (was === 'run' || was === 'input' || was === 'cload' || was === 'csave' || was === 'list' || was === 'disk' || was === 'usr') {
+      this.usrResult = undefined;
       this.diskTok = null;
       const ln = this.pc && (was === 'run' || was === 'input') ? this.lineAt(this.pc.li) : -1;
       this.stopTape();
@@ -470,9 +472,10 @@ export class Basic {
         if (!stmts) { this.end(); return; }
         if (this.pc.si >= stmts.length) { this.advanceLine(); continue; }
         if (this.trace && this.pc.si === 0 && this.pc.li >= 0) this.print(`<${this.lines[this.pc.li].n}>`);
-        st = stmts[this.pc.si]; this.pc.si++;
+        st = stmts[this.pc.si]; this.pc.si++; this.steps = (this.steps || 0) + 1;
         this.exec(st, stmts);
       } catch (e) {
+        if (e === USR_PAUSE) { this.pc.si--; this.steps--; this.state = 'usr'; return; }
         if (e instanceof BasicError) this.error(e.code); else { this.error('SN'); console.error(e); }
         return;
       }
@@ -576,7 +579,18 @@ export class Basic {
       case 'INP': return this.io.inp ? this.io.inp(this.int(N(0)) & 0xff) : 255;
       case 'POS': return this.col();
       case 'FRE': case 'MEM': return Math.max(0, this.memTop - PROG_START - this.image().length - 200);
-      case 'USR': return 0;
+      case 'USR': {
+        // machine code: the address is where BASIC of the period kept it (16526-16527); the machine runs it and hands back
+        // the answer. A routine that runs longer than a moment pauses the program (state 'usr') and the statement runs again
+        // when it returns, picking the answer up here.
+        const arg = this.int(N(0));
+        if (this.usrResult !== undefined) { const r = this.usrResult; this.usrResult = undefined; return r; }
+        const addr = this.mem[0x408E] | (this.mem[0x408F] << 8);
+        if (!this.io.usr || addr < 0x4000) fail('FC');
+        const r = this.io.usr(addr, arg);
+        if (r !== null) return r;
+        throw USR_PAUSE;
+      }
       case 'VARPTR': return 0;
       case 'ERL': return this.errLine;
       case 'ERR': return (this.errCode - 1) * 2;
@@ -645,7 +659,7 @@ export class Basic {
         this.mem[a] = st.s === 'SET' ? c | bit : c & ~bit; return;
       }
       case 'POKE': { const a = this.int(this.eval(st.a)) & 0xffff, v = this.int(this.eval(st.b)); if (v > 255) fail('FC'); if (a >= 0x3C00 && a < 0x8000) this.mem[a] = v; return; }
-      case 'OUT': { const p = this.int(this.eval(st.a)) & 0xff, v = this.int(this.eval(st.b)); if (p === 0xFF) { this.setMode32(!!(v & 8)); if (this.io.relay) this.io.relay(!!(v & 4)); } return; }
+      case 'OUT': { const p = this.int(this.eval(st.a)) & 0xff, v = this.int(this.eval(st.b)); if (p === 0xFF) { this.setMode32(!!(v & 8)); if (this.io.relay) this.io.relay(!!(v & 4)); if (this.io.cass) this.io.cass(v & 3, this.steps); } return; }
       case 'RANDOM': { let s = (Date.now() ^ 0x5bd1e995) >>> 0; this.rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; return; }
       case 'CLEAR': this.clearVars(); return;
       case 'DEFT': for (const [a, b] of st.ranges) for (let c = a.charCodeAt(0); c <= b.charCodeAt(0); c++) this.deftype[c - 65] = st.ty; return;
@@ -749,6 +763,7 @@ export class Basic {
           for (; j <= b.length; j++) {
             const c = j < b.length ? b[j] : 0x3A;
             if (c === 0x22) { inq = !inq; wasQ = true; continue; }
+            if (!inq && c === 0x20 && (cur === '' || wasQ)) continue;   // spaces before an item, or after a quoted one, don't count
             if (!inq && (c === 0x2C || c === 0x3A)) { items.push({ v: cur, q: wasQ, li }); cur = ''; wasQ = false; if (c === 0x3A) break; continue; }
             cur += String.fromCharCode(c);
           }

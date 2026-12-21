@@ -47,6 +47,19 @@ export function initMachine({ pool, lab }) {
     save: null, shift: false, rom: null, z80: null, hal: null, latch: 0, outLevel: 0, cassT: 0, pressed: new Set(), speaker: false, src: null,
   };
   const recorder = new C.Recorder();
+  // the cassette jack's level, into an amplifier: how the 1978 games made sound (OUT 255,1 and OUT 255,2 in turn)
+  const A = { on: true, ev: [], lvl: 0, t: 0, quiet: 0 };
+  function ampFrame(step0, step1, dt) {
+    if (!A.ev.length) { A.quiet += dt; return; }
+    const c = audioCtx(), n = Math.max(1, Math.round(dt * C.FS)), buf = c.createBuffer(1, n, C.FS), d = buf.getChannelData(0), span = Math.max(1, step1 - step0);
+    let k = 0, lvl = A.lvl;
+    for (let i = 0; i < n; i++) { const st = step0 + i / n * span; while (k < A.ev.length && A.ev[k][0] <= st) lvl = A.ev[k++][1]; d[i] = lvl; }
+    A.lvl = A.ev.length ? A.ev[A.ev.length - 1][1] : lvl; A.ev = [];
+    // the amplifier's coupling capacitor: a step dies away instead of sitting there
+    let hp = 0, prev = 0; const h = Math.exp(-2 * Math.PI * 40 / C.FS); for (let i = 0; i < n; i++) { hp = h * (hp + d[i] - prev); prev = d[i]; d[i] = 0.12 * hp; }
+    if (A.quiet > 0.08 || A.t < c.currentTime) A.t = c.currentTime + 0.06;
+    const src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination); src.start(A.t); A.t += buf.duration; A.quiet = 0;
+  }
   const R = { on: false, bare: false, line: null, mode: null, dev: '', levelDb: -12, out: null, cond: null, sep: null };
   let comparator = new C.Comparator();
 
@@ -57,7 +70,51 @@ export function initMachine({ pool, lab }) {
     relay: on => (R.on ? realRelay(on) : motor(on)),
     save: file => { if (R.on) realSave(file); else S.save = { wave: C.encodeBytes(file), pos: 0 }; },
     inp: p => (p === 0xFF ? (S.latch ? 0xFF : 0x7F) : 0xFF),
+    cass: (lvl, step) => { if (A.on) A.ev.push([step, lvl === 1 ? 1 : lvl === 2 ? -1 : 0]); },
   };
+  // ------------------------------------------------------------ machine code from BASIC (USR), on the emulated Z80
+  let Z80c = null; import('../../vendor/z80.js').then(m => { Z80c = m.Z80; });
+  const U = { z: null, hal: null, running: false, arg: 0, val: 0, sync: false };
+  function usrHal() {
+    return {
+      tStateCount: 0,
+      readMemory(a) { return a >= 0x3C00 && a < 0x8000 ? mem[a] : a < 0x3000 ? 0 : 0xFF; },
+      writeMemory(a, v) { if (a >= 0x3C00 && a < 0x8000) mem[a] = v; },
+      contendMemory() {}, contendPort() {},
+      readPort(p) { return (p & 0xff) === 0xFF ? 0x7F : 0xFF; },
+      writePort(p, v) {
+        if ((p & 0xff) !== 0xFF) return;
+        if (A.on && !U.sync) A.ev.push([this.tStateCount, [0, 1, -1, 0][v & 3]]);
+        screen.mode32 = !!(v & 8);
+      },
+    };
+  }
+  function usrStep() {
+    const r = U.z.regs, h = U.hal;
+    if (r.pc === 0x0A7F) { r.hl = U.arg & 0xffff; r.pc = h.readMemory(r.sp) | (h.readMemory(r.sp + 1) << 8); r.sp += 2; return true; }   // the ROM's "get the argument"
+    if (r.pc === 0x0A9A) { U.val = (r.hl << 16) >> 16; return false; }                                                                     // the ROM's "hand back HL"
+    if (r.pc === 0x0000) { U.val = U.arg; return false; }                                                                                   // a plain RET
+    U.z.step(); return true;
+  }
+  io.usr = (addr, arg) => {
+    if (!Z80c) return arg;
+    if (!U.z) { U.hal = usrHal(); U.z = new Z80c(U.hal); }
+    // reset() makes a new register set, so take it after; a RET to address 0 ends the call
+    U.z.reset(); const r = U.z.regs; r.pc = addr; mem[0x41FE] = 0; mem[0x41FF] = 0; r.sp = 0x41FE; U.arg = arg;
+    // a short routine answers at once
+    U.sync = true; const t0 = U.hal.tStateCount; let go = true;
+    while (go && U.hal.tStateCount - t0 < 20000) go = usrStep();
+    U.sync = false;
+    if (!go) return U.val;
+    U.running = true; return null;
+  };
+  function usrFrame(dt) {
+    if (basic.state !== 'usr') { U.running = false; return; }
+    const h = U.hal, t0 = h.tStateCount, target = t0 + dt * C.CPU_HZ; let go = true;
+    while (go && h.tStateCount < target) go = usrStep();
+    ampFrame(t0, target, dt / S.speed);
+    if (!go) { U.running = false; basic.usrResult = U.val; basic.state = 'run'; }
+  }
   const basic = new Basic(io);
   basic.boot();
 
@@ -191,7 +248,8 @@ export function initMachine({ pool, lab }) {
     const dt = Math.min(0.1, (t - (S.last || t)) / 1000) * S.speed; S.last = t;
     if (S.mode === 'basic') {
       S.stmtFrac += dt * STMTS_PER_S; const budget = Math.floor(S.stmtFrac); S.stmtFrac -= budget;
-      basic.tick(budget);
+      if (basic.state === 'usr' && U.running) usrFrame(dt);
+      else { const s0 = basic.steps || 0; basic.tick(budget); ampFrame(s0, s0 + budget, dt / S.speed); }
       S.sampFrac += dt * C.FS; const n = Math.floor(S.sampFrac); S.sampFrac -= n;
       for (let i = 0; i < n; i++) tapeSample();
       screen.cursor = (basic.state === 'ready' || basic.state === 'input' || basic.state === 'boot') ? basic.cursor : -1;
@@ -327,6 +385,7 @@ export function initMachine({ pool, lab }) {
   $('#tRew').onclick = () => { $('#tStop').onclick(); D.pos = 0; deckUI(); };
   $('#tFf').onclick = () => { $('#tStop').onclick(); D.pos = D.tape ? D.tape.cells : 0; deckUI(); };
   $('#vol').oninput = () => { D.vol = +$('#vol').value; $('#volV').textContent = D.vol.toFixed(1); };
+  $('#amp').onclick = () => { A.on = !A.on; A.ev = []; $('#amp').classList.toggle('on', A.on); };
   $('#speaker').onclick = () => { S.speaker = !S.speaker; $('#speaker').classList.toggle('on', S.speaker); if (S.speaker) startSpeaker(); else stopSpeaker(); };
   function startSpeaker() {
     if (!S.speaker || !D.motor || !D.playing || D.rec || !D.play.length || S.src) return;
@@ -354,6 +413,28 @@ export function initMachine({ pool, lab }) {
     made.set(name, t); D.pos = 0; deckUI();
   }
   $('#cHang').onclick = () => programTape('Hangman', 'programs/hangman.bas', 'H');
+  // the software library: one card each, a click records it onto a cassette
+  const PROGS = [
+    ['hangman', 'Hangman', 'H', 'Guess the word before the man hangs. 80 words, one or two players.'],
+    ['snake', 'Snake', 'S', 'Arrows steer. The screen itself is the map: PEEK says what is in a square.'],
+    ['breakout', 'Breakout', 'B', 'Paddle, ball and 45 bricks in the 128 × 48 block graphics, with clicks on the amp.'],
+    ['lander', 'Lunar Lander', 'L', 'Gravity, thrust and fuel over a random moonscape. Land on the pad, gently.'],
+    ['life', 'Life', 'G', 'Conway’s Game of Life: soup, the R-pentomino, or Gosper’s glider gun. About 3 s a generation.'],
+    ['mandel', 'Mandelbrot', 'M', 'The 1985 craze on 1977 hardware. Two minutes at 1×, half a minute at 4×.'],
+    ['vault', 'The Tape Vault', 'V', 'A small adventure: find the master tape in a closing computer shop. Mind the magnet.'],
+    ['daisy', 'Daisy Bell', 'D', 'BASIC can only buzz; 58 bytes of machine code sing the song an IBM 7094 sang in 1961. Turn on Amp.', true],
+    ['speed', 'Speed', 'Z', 'The same jobs in BASIC and in machine code, side by side: 1.5 s a frame against 1/23.', true],
+    ['kaleido', 'Kaleidoscope', 'K', 'Four-way mirrored blocks, forever. Any key stops it.'],
+  ];
+  const progImg = new Map();
+  async function progImage(id) { if (!progImg.has(id)) progImg.set(id, await tokenise(`programs/${id}.bas`)); return progImg.get(id); }
+  for (const [id, name, letter, blurb, mc] of PROGS) {
+    const b = document.createElement('button'); b.className = 'prog' + (mc ? ' mc' : '');
+    b.innerHTML = `<b>${name}</b><i>CLOAD"${letter}"</i><span>${blurb}</span>`;
+    b.onclick = () => programTape(name, `programs/${id}.bas`, letter);
+    $('#progList').appendChild(b);
+    progImage(id).then(im => { b.querySelector('i').textContent = `CLOAD"${letter}" · ${(im.length / 1024).toFixed(1)}K · ${Math.round(C.encodeBytes(C.basicFile(letter, im)).length / C.FS)} s`; });
+  }
   $('#cBlank').onclick = () => setTape(newTape('Blank C-30'), 'Blank C-30');
   $('#cLab').onclick = () => {
     const t = lab.get();
@@ -445,7 +526,8 @@ export function initMachine({ pool, lab }) {
   async function gamesDisk() {
     if (!disks.has('games')) {
       const file = async url => { const im = await tokenise(url), b = new Uint8Array(im.length); b[0] = 0xFF; b.set(im.subarray(0, im.length - 1), 1); return b; };
-      const ram = await buildImage('GAMES', [['HANGMAN/BAS', await file('programs/hangman.bas')], ['KALEIDO/BAS', await file('programs/kaleido.bas')]]);
+      const files = []; for (const [id] of PROGS) files.push([`${id.toUpperCase().slice(0, 8)}/BAS`, await file(`programs/${id}.bas`)]);
+      const ram = await buildImage('GAMES', files);
       disks.set('games', Disk.fromSectors('Games disk', (t, sct) => ram.sector(t, sct)));
     }
     setDisk(disks.get('games'), 'Games disk in. Type DIR, or RUN "HANGMAN/BAS".');
@@ -505,7 +587,7 @@ export function initMachine({ pool, lab }) {
     const c = audioCtx(), b = c.createBuffer(1, wave.length + C.FS, C.FS), g = c.createGain();
     b.copyToChannel(wave, 0, Math.round(0.5 * C.FS)); g.gain.value = 10 ** (R.levelDb / 20);
     const src = c.createBufferSource(); src.buffer = b; src.connect(g).connect(c.destination);
-    src.onended = () => { if (R.out === src) { R.out = null; rNote(''); $('#rPlayHang').textContent = 'Play hangman out of the Mac'; if (done) done(); } };
+    src.onended = () => { if (R.out === src) { R.out = null; rNote(''); $('#rPlayHang').textContent = 'Play it out of the Mac'; if (done) done(); } };
     src.start(); R.out = src; R.outEnd = c.currentTime + b.duration;
   }
   function stopOut() { if (R.out) { const s = R.out; R.out = null; try { s.stop(); } catch (e) { /* done */ } } }
@@ -514,13 +596,25 @@ export function initMachine({ pool, lab }) {
     rNote(`Playing ${file.length} bytes out of the Mac (${(wave.length / C.FS + 1).toFixed(0)} s). Keep the recorder recording.`);
     playOut(wave, () => { rNote('Saved out of the Mac. Stop the recorder.'); basic.saveDone(); });
   }
-  async function hangWave() { return C.encodeBytes(C.basicFile('H', await tokenise('programs/hangman.bas'))); }
+  // what goes out of the jack: one program, or all of them one after another with three seconds between (a compilation tape)
+  for (const [id, name, letter] of PROGS) { const o = document.createElement('option'); o.value = id; o.textContent = `${name} (CLOAD"${letter}")`; $('#rProg').appendChild(o); }
+  { const o = document.createElement('option'); o.value = '*'; o.textContent = 'All of them, one after another'; $('#rProg').appendChild(o); }
+  async function progWave(sel) {
+    const list = sel === '*' ? PROGS : PROGS.filter(p => p[0] === sel), parts = [];
+    for (const [id, , letter] of list) parts.push(C.encodeBytes(C.basicFile(letter, await progImage(id))));
+    const gap = Math.round(3 * C.FS), out = new Float32Array(parts.reduce((a, p) => a + p.length, 0) + gap * (parts.length - 1)); let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length + gap; }
+    return out;
+  }
+  const progLabel = () => $('#rProg').selectedOptions[0].textContent.replace(/ \(.*$/, '');
+  async function progLen() { const w = await progWave($('#rProg').value), s = Math.round(w.length / C.FS + 1); $('#rLen').textContent = `(${s >= 120 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`})`; }
+  $('#rProg').onchange = progLen; progLen();
   $('#rPlayHang').onclick = async () => {
-    if (R.out) { stopOut(); rNote('Stopped.'); $('#rPlayHang').textContent = 'Play hangman out of the Mac'; return; }
-    const w = await hangWave(); playOut(w); $('#rPlayHang').textContent = 'Stop';
-    rNote(`Playing hangman out of the Mac: ${(w.length / C.FS + 1).toFixed(0)} s. When it ends, stop the recorder.`);
+    if (R.out) { stopOut(); rNote('Stopped.'); $('#rPlayHang').textContent = 'Play it out of the Mac'; return; }
+    const w = await progWave($('#rProg').value); playOut(w); $('#rPlayHang').textContent = 'Stop';
+    rNote(`Playing ${progLabel()} out of the Mac: ${(w.length / C.FS + 1).toFixed(0)} s. When it ends, stop the recorder.`);
   };
-  $('#rWav').onclick = async () => { const w = await hangWave(), pad = new Float32Array(w.length + C.FS * 2); pad.set(w.map(v => 0.8 * v), C.FS); download(wavBlob([pad]), 'hangman-cassette.wav'); };
+  $('#rWav').onclick = async () => { const w = await progWave($('#rProg').value), pad = new Float32Array(w.length + C.FS * 2); pad.set(w.map(v => 0.8 * v), C.FS); download(wavBlob([pad]), `${$('#rProg').value === '*' ? 'magnetone-compilation' : $('#rProg').value}-cassette.wav`); };
   $('#rLevel').oninput = () => { R.levelDb = +$('#rLevel').value; $('#rLevelV').textContent = `${R.levelDb < 0 ? '−' : ''}${Math.abs(R.levelDb)} dB`; };
   $('#rOn').onchange = () => {
     R.on = $('#rOn').checked;
@@ -625,7 +719,7 @@ export function initMachine({ pool, lab }) {
   setInterval(guideTrack, 250);
 
   machineUI(); deckUI();
-  window.magnetoneComputer = { basic, state: S, mem, drive };   // for poking around from the console
+  window.magnetoneComputer = { basic, state: S, mem, drive, usr: U };   // for poking around from the console
   return {
     show() { start(); deckUI(); mapDirty = true; },
     hide() { stop(); stopLine(); stopOut(); },

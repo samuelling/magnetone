@@ -255,7 +255,7 @@ canvas.crtimg { width: 256px; height: 192px; image-rendering: pixelated; border-
 .volrow { display: flex; align-items: center; gap: 8px; }
 .volrow label { font: 700 11px var(--label); letter-spacing: .1em; }
 .volrow input { flex: 1; }
-#speaker.on { background: linear-gradient(180deg, #ffd08a, #ff9c3a); }
+#speaker.on, #amp.on { background: linear-gradient(180deg, #ffd08a, #ff9c3a); }
 .btn.file { cursor: pointer; }
 .shelfbox code, #computer code, #diskcomp code { font: 13px var(--mono); background: rgba(0,0,0,.08); padding: 0 4px; border-radius: 2px; }
 @media (max-width: 860px) {
@@ -347,3 +347,11 @@ canvas.crtimg { width: 256px; height: 192px; image-rendering: pixelated; border-
 .rmeter b { position: absolute; left: 0; right: 0; top: 18px; font: 12px var(--type); color: #2a2a28; }
 .rmeter:has(b:not(:empty)) { margin-bottom: 22px; }
 .rmore summary { cursor: pointer; font: 13px var(--type); color: #2a2a28; margin-top: 6px; }
+
+/* ---------------------------------------------------------------- the software library */
+.proglist { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; margin-top: 8px; }
+.prog { display: flex; flex-direction: column; justify-content: flex-start; text-align: left; padding: 9px 11px; border-radius: 6px; background: #f4efe2; border: 1px solid #c9c1ad; box-shadow: 0 1px 0 #fff inset, 0 1px 2px rgba(0,0,0,.18); cursor: pointer; font: 13px/1.35 var(--type); color: #2a2a28; }
+.prog:hover { background: #fff8e6; }
+.prog b { font-size: 14px; } .prog i { display: block; font-style: normal; font: 11px var(--mono); color: #6b6659; margin-top: 1px; }
+.prog span { display: block; margin-top: 3px; color: #4c4a43; }
+.prog.mc i::after { content: ' · machine code'; color: #a0522d; }
