@@ -150,6 +150,29 @@ An optional, much slower particle model (a workshop setting). The fast model sta
   forwards through the bias turning points with a steady field: within 0.02 of the population formula (sampling noise), and
   within 0.02 with Néel–Brown hops over the barrier at the bias half-cycle's duration.
 
+## A real cassette recorder (js/machine/linein.js)
+
+- With *Use a real recorder* on, the tape computer's CSAVE plays its pulses out of the browser's audio output, and CLOAD
+  listens to an audio input (opened only for the load, or for a level test, and closed when the page goes to the
+  background). *Play hangman out of the Mac* plays the hangman file without loading it first; it can also be downloaded
+  as a WAV.
+- Into the computer, the sound goes through a conditioner (band-pass 400 Hz to 6 kHz, two poles each side; full-wave
+  rectified so polarity does not matter; scaled by the highest point of the last 5 ms so the trigger level follows the
+  tape) and then a data separator: it locks onto the leader, follows the clock pulse every bit cell like a flywheel, puts
+  back a clock lost in a dropout, and counts a data pulse if it lands mid-cell at least half as high as the clocks around
+  it. The computer's own reader (the 1977 timing windows) then reads clean pulses. *Bare port* skips the separator.
+- `validation/realtape.mjs` puts a simulated deck between the two (band limits, speed error, wow and flutter, hiss, hum,
+  dropouts, level, polarity, tape saturation) and loads the 51-second hangman file. With the separator, every byte
+  loads for: a decent deck; polarity inverted; 3 % fast; 4 % slow with heavy wow; pulses at −34 dBFS; a clipping input;
+  a 2.5 kHz top end; hiss 30 and 20 dB under the pulses; hum a third of a pulse; a dropout every two seconds; a cheap
+  portable (150 Hz to 6 kHz, 2 % fast, inverted). Three dropouts a second costs 1 to 4 bytes; hiss 12 dB under the
+  pulses fails. The bare port fails every dropout case (one lost clock shifts every bit after it). Same results with
+  three different random decks.
+- In the browser, a recording of a simulated portable deck fed through Web Audio into the page loaded hangman with every
+  byte right. Chrome's fake microphone in the headless test box dropped about 0.4 s of samples over 52 s (under CPU
+  load), and a load cannot survive missing samples: bits are simply gone. Not yet tried with a real recorder and a real
+  audio interface.
+
 ## The disk drive (js/disk-core.js, js/machine/floppy.js, js/machine/dos.js)
 
 - A 5¼-inch single-sided, single-density drive for the tape computer: 35 tracks at 48 to the inch, 10 sectors of 256

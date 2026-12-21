@@ -10,6 +10,7 @@ import * as DK from '../disk-core.js';
 import { Disk, Drive } from './floppy.js';
 import { Dos, DriveIO, RamIO, buildImage } from './dos.js';
 import { MAGNETS } from '../magnet.js';
+import { Conditioner, Separator, LineIn } from './linein.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const FMT = T.formatById('cass1');
@@ -46,14 +47,15 @@ export function initMachine({ pool, lab }) {
     save: null, shift: false, rom: null, z80: null, hal: null, latch: 0, outLevel: 0, cassT: 0, pressed: new Set(), speaker: false, src: null,
   };
   const recorder = new C.Recorder();
+  const R = { on: false, bare: false, line: null, mode: null, dev: '', levelDb: -12, out: null, cond: null, sep: null };
   let comparator = new C.Comparator();
 
   // ------------------------------------------------------------ the built-in BASIC
   const io = {
     mem, threshold: comparator.thr,
     mode32: on => { screen.mode32 = on; },
-    relay: on => motor(on),
-    save: file => { S.save = { wave: C.encodeBytes(file), pos: 0 }; },
+    relay: on => (R.on ? realRelay(on) : motor(on)),
+    save: file => { if (R.on) realSave(file); else S.save = { wave: C.encodeBytes(file), pos: 0 }; },
     inp: p => (p === 0xFF ? (S.latch ? 0xFF : 0x7F) : 0xFF),
   };
   const basic = new Basic(io);
@@ -132,6 +134,7 @@ export function initMachine({ pool, lab }) {
   }
   // one sample of tape time (the motor only turns the reels when a transport button is down)
   function tapeSample() {
+    if (R.on && S.mode === 'basic') return;   // the real recorder feeds the computer directly
     const moving = D.motor && D.playing && !D.busy;
     let out = 0;
     if (S.mode === 'basic' && S.save) {
@@ -490,6 +493,92 @@ export function initMachine({ pool, lab }) {
     $('#kMagNote').textContent = msg; driveUI(res.tracks ? 'A magnet has been near this disk.' : undefined); mapDirty = true;
   });
 
+  // ------------------------------------------------------------ a real cassette recorder on the audio jacks
+  // Out: the computer's pulses played through the Mac's output. In: the Mac's input, conditioned, through the data separator,
+  // straight into the computer's reader. The input is open only during CLOAD or a level test.
+  function realRelay(on) {
+    if (on && basic.state === 'cload') startLine('load');
+    else if (!on && R.mode === 'load') stopLine();
+  }
+  function playOut(wave, done) {
+    stopOut();
+    const c = audioCtx(), b = c.createBuffer(1, wave.length + C.FS, C.FS), g = c.createGain();
+    b.copyToChannel(wave, 0, Math.round(0.5 * C.FS)); g.gain.value = 10 ** (R.levelDb / 20);
+    const src = c.createBufferSource(); src.buffer = b; src.connect(g).connect(c.destination);
+    src.onended = () => { if (R.out === src) { R.out = null; rNote(''); $('#rPlayHang').textContent = 'Play hangman out of the Mac'; if (done) done(); } };
+    src.start(); R.out = src; R.outEnd = c.currentTime + b.duration;
+  }
+  function stopOut() { if (R.out) { const s = R.out; R.out = null; try { s.stop(); } catch (e) { /* done */ } } }
+  function realSave(file) {
+    const wave = C.encodeBytes(file);
+    rNote(`Playing ${file.length} bytes out of the Mac (${(wave.length / C.FS + 1).toFixed(0)} s). Keep the recorder recording.`);
+    playOut(wave, () => { rNote('Saved out of the Mac. Stop the recorder.'); basic.saveDone(); });
+  }
+  async function hangWave() { return C.encodeBytes(C.basicFile('H', await tokenise('programs/hangman.bas'))); }
+  $('#rPlayHang').onclick = async () => {
+    if (R.out) { stopOut(); rNote('Stopped.'); $('#rPlayHang').textContent = 'Play hangman out of the Mac'; return; }
+    const w = await hangWave(); playOut(w); $('#rPlayHang').textContent = 'Stop';
+    rNote(`Playing hangman out of the Mac: ${(w.length / C.FS + 1).toFixed(0)} s. When it ends, stop the recorder.`);
+  };
+  $('#rWav').onclick = async () => { const w = await hangWave(), pad = new Float32Array(w.length + C.FS * 2); pad.set(w.map(v => 0.8 * v), C.FS); download(wavBlob([pad]), 'hangman-cassette.wav'); };
+  $('#rLevel').oninput = () => { R.levelDb = +$('#rLevel').value; $('#rLevelV').textContent = `${R.levelDb < 0 ? '−' : ''}${Math.abs(R.levelDb)} dB`; };
+  $('#rOn').onchange = () => {
+    R.on = $('#rOn').checked;
+    if (R.on) { $('#tStop').onclick(); rNote('The real recorder is in use: CSAVE plays out of the Mac, CLOAD listens to its input.'); }
+    else { stopLine(); stopOut(); rNote('Back to the cassette deck above.'); }
+    deckUI();
+  };
+  $('#rBare').onchange = () => { R.bare = $('#rBare').checked; };
+  $('#rDev').onchange = () => { R.dev = $('#rDev').value; try { localStorage.setItem('magnetone.linein', R.dev); } catch (e) { /* no storage */ } };
+  async function listDevices() {
+    try {
+      const ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'), sel = $('#rDev');
+      sel.innerHTML = '<option value="">Default input</option>' + ds.filter(d => d.deviceId && d.deviceId !== 'default').map(d => `<option value="${d.deviceId}">${(d.label || 'Input').replace(/</g, '&lt;')}</option>`).join('');
+      sel.value = ds.some(d => d.deviceId === R.dev) ? R.dev : '';
+    } catch (e) { /* no list */ }
+  }
+  async function startLine(mode) {
+    stopLine();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { rNote('This browser offers no audio input.'); if (mode === 'load') basic.breakKey(); return; }
+    R.mode = mode; R.cond = new Conditioner(); R.sep = new Separator(); R.t0 = performance.now(); R.found = false;
+    const line = R.line = new LineIn();
+    try {
+      await line.start(audioCtx(), R.dev, block => {
+        if (R.line !== line) return;
+        if (window.__lineTap) window.__lineTap(block);   // for tests
+        let y = R.cond.run(block);
+        const z = R.sep.run(y);
+        if (!R.bare) y = z;
+        if (R.mode === 'load' && basic.state === 'cload') for (let i = 0; i < y.length; i++) basic.tapeSample(y[i]);
+        if (R.line === line) meter();
+      });
+    } catch (e) {
+      R.line = null; R.mode = null;
+      rNote(e && e.name === 'NotAllowedError' ? 'The browser was not allowed to use the audio input. Allow it (the address bar’s site settings) and try again.' : `The audio input could not be opened (${(e && e.message) || e}).`);
+      if (mode === 'load') basic.breakKey();
+      return;
+    }
+    if (R.line !== line) { line.stop(); return; }
+    listDevices();
+    rNote(mode === 'load' ? `Listening to ${line.label}. Press play on the recorder.` : `Testing ${line.label}. Press play on the recorder and set its volume.`);
+    $('#rTest').textContent = mode === 'test' ? 'Stop the test' : 'Test the level';
+  }
+  function stopLine() {
+    if (R.line) { R.line.stop(); R.line = null; }
+    R.mode = null; $('#rTest').textContent = 'Test the level'; $('#rBar').style.width = '0'; $('.rmeter b').textContent = '';
+  }
+  function meter() {
+    const pk = R.cond.peak, db = pk > 0 ? 20 * Math.log10(pk) : -99, w = Math.max(0, Math.min(100, (db + 50) / 50 * 100));
+    R.pkHold = Math.max(w, (R.pkHold || 0) * 0.92); $('#rBar').style.width = R.pkHold.toFixed(0) + '%';
+    const locked = R.sep.locked, msg = R.cond.clipped ? 'Too loud: the input is clipping. Turn the recorder down.' : db < -45 ? 'Silence (or very quiet).' : locked ? `Hearing pulses${R.mode === 'load' && basic.cload && basic.cload.sync ? ', file found: loading' : ''}. Peak ${db.toFixed(0)} dBFS.` : `Sound, but no pulses yet. Peak ${db.toFixed(0)} dBFS.`;
+    $('.rmeter b').textContent = msg;
+    if (R.mode === 'test' && performance.now() - R.t0 > 120000) stopLine();
+  }
+  $('#rTest').onclick = () => { if (R.mode === 'test') stopLine(); else if (R.mode !== 'load') startLine('test'); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden && R.line) { const was = R.mode; stopLine(); if (was === 'load' && basic.state === 'cload') basic.breakKey(); rNote('The input was closed when the page went to the background.'); } });
+  function rNote(m) { $('#rNote').textContent = m; }
+  try { R.dev = localStorage.getItem('magnetone.linein') || ''; } catch (e) { /* no storage */ }
+
   // ------------------------------------------------------------ machine controls
   function machineUI() {
     $('#mRom').classList.toggle('on', S.mode === 'rom'); $('#mBasic').classList.toggle('on', S.mode === 'basic');
@@ -539,7 +628,7 @@ export function initMachine({ pool, lab }) {
   window.magnetoneComputer = { basic, state: S, mem, drive };   // for poking around from the console
   return {
     show() { start(); deckUI(); mapDirty = true; },
-    hide() { stop(); },
+    hide() { stop(); stopLine(); stopOut(); },
     // a cassette coming back from the lab (magnets, shelf…): re-read what it now plays
     returned(t) { if (D.tape === t) { refreshPlay(); deckUI('Back from the lab.'); } },
   };

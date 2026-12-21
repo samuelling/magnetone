@@ -286,6 +286,30 @@
       <p class="hint">The cassettes are particle tapes like the ones in the lab, written at draft depth (4 × 4 strata) to keep recording quick. A Hangman cassette is recorded fresh the first time you pick it.</p>
     </div>
   </section>
+  <section class="step open shelfbox" id="realdeck">
+    <h2><span class="lbltext">A real cassette recorder</span></h2>
+    <div class="body">
+      <p class="hint">Put hangman on a real cassette, then load it back through your Mac’s audio input, the way it was done in 1978. The sound goes out of and in through the browser; the input is open only while the computer is loading or you are testing the level.</p>
+      <label class="rtoggle"><input type="checkbox" id="rOn"> <b>Use a real recorder</b> (CSAVE plays out of the Mac; CLOAD listens to its input. The cassette deck above stays still.)</label>
+      <ol class="rsteps">
+        <li><b>Wire it up.</b> Mac headphone jack → the recorder’s <i>line in</i> (or <i>mic in</i>, with the level below turned well down). The recorder’s <i>ear</i> or <i>line out</i> → the Mac’s audio input. Most Macs have no line input: a USB audio adapter with a mic or line jack is the easy way; a MacBook’s headset jack works through a TRRS splitter.</li>
+        <li><b>Record hangman.</b> Cassette in, wound past the leader. Press <i>record</i> on the recorder, then
+          <button class="btn small" id="rPlayHang">Play hangman out of the Mac</button> (55 s). Or turn on <i>Use a real recorder</i> and <code>CSAVE"H"</code> any program you have in the computer.
+          <div class="row wrap sliders"><label>Output level <input type="range" id="rLevel" min="-30" max="0" step="1" value="-12"> <output id="rLevelV">−12 dB</output></label>
+          <button class="btn small" id="rWav">Download the signal as a WAV</button></div></li>
+        <li><b>Set the playback level.</b> Rewind, choose the input, press <button class="btn small" id="rTest">Test the level</button>, press <i>play</i> on the recorder and turn its volume until the meter sits in the green and says it hears pulses. Then stop the test and rewind.
+          <div class="row wrap"><label>Input <select id="rDev"><option value="">Default input</option></select></label></div>
+          <div class="rmeter"><i id="rBar"></i><b></b></div></li>
+        <li><b>Load.</b> With <i>Use a real recorder</i> on, type <code>CLOAD</code>, press <i>play</i> on the recorder. Two stars appear top right when the computer finds the file, and the right-hand one blinks as it loads (about 55 s). Then <code>RUN</code>.</li>
+      </ol>
+      <p class="hint" id="rNote"></p>
+      <details class="rmore"><summary>What happens to the sound on the way in</summary>
+        <p class="hint">The 1977 computer’s cassette input had a filter, a rectifier and a fixed trigger level; the recorder’s volume knob did the rest, which is why loads were fussy. Here the signal is band-passed (400 Hz to 6 kHz) to lose hum and hiss, rectified so the cable’s polarity doesn’t matter, and measured against the height of the last few pulses instead of a fixed level. Then a data separator follows the clock pulse every 2 ms like a flywheel: if a dropout eats one, it puts it back where it should have been, so one bad spot costs one bit instead of shifting every bit after it. Tick below to hand the computer the bare signal instead, the way the original port saw it.</p>
+        <label class="rtoggle"><input type="checkbox" id="rBare"> Bare port (no separator)</label>
+        <p class="hint">Tested against a simulated deck (<code>validation/realtape.mjs</code>): wrong polarity, 4 % speed error with heavy wow, pulses as quiet as −34 dBFS or clipping, a 2.5 kHz top end, hiss 20 dB under the pulses, hum a third their height, a dropout every two seconds: every byte loads. Three dropouts a second costs a few bytes; hiss 12 dB under the pulses fails.</p>
+      </details>
+    </div>
+  </section>
   <section class="step open shelfbox">
     <h2><span class="lbltext">Disks</span></h2>
     <div class="body">
